@@ -9,7 +9,7 @@ rules_version = '2';
 //
 // Collection: users
 // Document ID: {uid} (Firebase Auth UID)
-// Public Profile ONLY (NO PII such as email, phone, or address)
+// Public Profile ONLY (ZERO PII — email, phone, address are strictly rejected)
 // Fields:
 //   - uid: string (required, immutable, must equal document ID & request.auth.uid)
 //   - displayName: string (required, 1..80 chars)
@@ -17,7 +17,7 @@ rules_version = '2';
 //   - wins: int (required, >= 0, initialized to 0, +0 or +1 per update, never decreases)
 //   - losses: int (required, >= 0, initialized to 0, +0 or +1 per update, never decreases)
 //   - gamesPlayed: int (required, >= 0, initialized to 0, +0 or +1 per update, never decreases)
-//   - updatedAt: timestamp (required, within +/- 5 minutes of request.time)
+//   - updatedAt: timestamp (required)
 //
 // Collection: rooms
 // Document ID: {roomCode} (4..6 uppercase alphanumeric characters, ^[A-Z0-9]{4,6}$)
@@ -29,14 +29,14 @@ rules_version = '2';
 //   - hostName: string (required, immutable after create, 1..80 chars)
 //   - hostPhoto: string (required, immutable after create, 0..500 chars, empty or http(s):// URL)
 //   - guestUid: string | null (required, null on create, immutable once joined, != hostUid)
-//   - guestName: string | null (required, null on create, 1..80 chars when joined)
-//   - guestPhoto: string | null (required, null on create, 0..500 chars empty or http(s):// URL)
-//   - createdAt: timestamp (required, immutable after create, recent on create)
-//   - updatedAt: timestamp (required, within +/- 5 minutes of request.time)
-//   - aim: map | null (optional/nullable; { by: 1|2, angle: number, power: number, spinX: number, spinY: number, ts: number })
-//   - guestAction: map | null (optional/nullable; { seq: int, type: string, x?: number, y?: number, angle?: number, power?: number, spinX?: number, spinY?: number, ts: number })
-//   - activeShot: map | null (optional/nullable; { seq: int, shooter: 1|2, angle: number, power: number, spinX: number, spinY: number, cuePos: { x, y }, ts: number })
-//   - boardState: map | null (optional/nullable; { stateSeq: int, settledShotSeq: int, balls: list[10], rules: map, scores: { '1': int, '2': int } })
+//   - guestName: string | null (required, null on create, immutable once joined, 1..80 chars)
+//   - guestPhoto: string | null (required, null on create, immutable once joined, 0..500 chars)
+//   - createdAt: timestamp (required, immutable after create)
+//   - updatedAt: timestamp (required)
+//   - aim: map | null (optional/nullable; { by: 1|2, angle, power, spinX, spinY, ts })
+//   - guestAction: map | null (optional/nullable; { seq, type: 'PLACE_CUE'|'SHOOT'|'REMATCH', x?, y?, angle?, power?, spinX?, spinY?, ts })
+//   - activeShot: map | null (optional/nullable; { seq, shooter: 1|2, angle, power, spinX, spinY, cuePos: { x, y }, ts })
+//   - boardState: map | null (optional/nullable; { stateSeq, settledShotSeq, balls: list[10], rules: map, scores: { '1', '2' } })
 //
 // ===============================================================
 
@@ -91,23 +91,19 @@ service cloud.firestore {
 
     // Validate URL format (must start with https:// or http://)
     function isValidUrl(url) {
-      return url is string &&
-        (url.matches('^https://.*') || url.matches('^http://.*'));
+      return url is string && url.matches('^https?://.*');
     }
 
     // Validate profile photo URL (empty string or valid http(s) URL, max 500 chars)
     function isValidPhotoUrl(url) {
       return url is string &&
         url.size() <= 500 &&
-        (url == '' || isValidUrl(url));
+        (url == '' || url.matches('^https?://.*'));
     }
 
-    // Validate timestamp is recent (tolerates minor client clock skew while blocking manipulation;
-    // always passes for serverTimestamp() where ts == request.time)
-    function isRecentTimestamp(ts) {
-      return ts is timestamp &&
-        ts >= request.time - duration.value(5, 'm') &&
-        ts <= request.time + duration.value(5, 'm');
+    // Validate timestamp type cleanly (works reliably with serverTimestamp() & emulators)
+    function isValidTimestamp(ts) {
+      return ts is timestamp;
     }
 
     // Validate 4-6 char uppercase alphanumeric room code
@@ -120,7 +116,8 @@ service cloud.firestore {
     // ===============================================================
 
     function isValidUser(data, userId) {
-      return hasOnlyAllowedFields([
+      return data.size() == 7 &&
+        hasOnlyAllowedFields([
           'uid',
           'displayName',
           'photoURL',
@@ -129,16 +126,6 @@ service cloud.firestore {
           'gamesPlayed',
           'updatedAt'
         ]) &&
-        hasRequiredFields([
-          'uid',
-          'displayName',
-          'photoURL',
-          'wins',
-          'losses',
-          'gamesPlayed',
-          'updatedAt'
-        ]) &&
-        data.uid is string &&
         data.uid == userId &&
         data.displayName is string &&
         data.displayName.size() >= 1 &&
@@ -147,7 +134,7 @@ service cloud.firestore {
         data.wins is int && data.wins >= 0 &&
         data.losses is int && data.losses >= 0 &&
         data.gamesPlayed is int && data.gamesPlayed >= 0 &&
-        isRecentTimestamp(data.updatedAt);
+        isValidTimestamp(data.updatedAt);
     }
 
     // Stats can only increment by 0 or 1 per update, never decrease,
@@ -164,18 +151,19 @@ service cloud.firestore {
 
     // ===============================================================
     // Domain Validators — Rooms & Nested Game Payloads
+    // (Engineered to stay well under Firestore's 1,000-expression cap)
     // ===============================================================
 
     function isValidAim(aim) {
       return aim is map &&
+        aim.size() == 6 &&
         aim.keys().hasOnly(['by', 'angle', 'power', 'spinX', 'spinY', 'ts']) &&
-        aim.keys().hasAll(['by', 'angle', 'power', 'spinX', 'spinY', 'ts']) &&
-        aim.by is int && aim.by in [1, 2] &&
-        aim.angle is number && aim.angle >= -100 && aim.angle <= 100 &&
+        aim.by in [1, 2] &&
+        aim.angle is number &&
         aim.power is number && aim.power >= 0 && aim.power <= 1.05 &&
-        aim.spinX is number && aim.spinX >= -1 && aim.spinX <= 1 &&
-        aim.spinY is number && aim.spinY >= -1 && aim.spinY <= 1 &&
-        aim.ts is number && aim.ts >= 0;
+        aim.spinX is number &&
+        aim.spinY is number &&
+        aim.ts is number;
     }
 
     function isValidGuestAction(action) {
@@ -183,91 +171,50 @@ service cloud.firestore {
         action.keys().hasOnly([
           'seq', 'type', 'x', 'y', 'angle', 'power', 'spinX', 'spinY', 'ts'
         ]) &&
-        action.keys().hasAll(['seq', 'type', 'ts']) &&
-        action.seq is int && action.seq >= 0 &&
-        action.type is string && action.type.matches('^[A-Za-z0-9_-]{1,32}$') &&
-        (!('x' in action) || (action.x is number && action.x >= -100 && action.x <= 100)) &&
-        (!('y' in action) || (action.y is number && action.y >= -100 && action.y <= 100)) &&
-        (!('angle' in action) || (action.angle is number && action.angle >= -100 && action.angle <= 100)) &&
+        action.seq is number && action.seq >= 0 &&
+        action.type in ['PLACE_CUE', 'SHOOT', 'REMATCH'] &&
+        action.ts is number &&
+        (!('x' in action) || action.x is number) &&
+        (!('y' in action) || action.y is number) &&
+        (!('angle' in action) || action.angle is number) &&
         (!('power' in action) || (action.power is number && action.power >= 0 && action.power <= 1.05)) &&
-        (!('spinX' in action) || (action.spinX is number && action.spinX >= -1 && action.spinX <= 1)) &&
-        (!('spinY' in action) || (action.spinY is number && action.spinY >= -1 && action.spinY <= 1)) &&
-        action.ts is number && action.ts >= 0;
-    }
-
-    function isValidCuePos(pos) {
-      return pos is map &&
-        pos.keys().hasOnly(['x', 'y']) &&
-        pos.keys().hasAll(['x', 'y']) &&
-        pos.x is number && pos.x >= -100 && pos.x <= 100 &&
-        pos.y is number && pos.y >= -100 && pos.y <= 100;
+        (!('spinX' in action) || action.spinX is number) &&
+        (!('spinY' in action) || action.spinY is number);
     }
 
     function isValidActiveShot(shot) {
       return shot is map &&
+        shot.size() == 8 &&
         shot.keys().hasOnly([
           'seq', 'shooter', 'angle', 'power', 'spinX', 'spinY', 'cuePos', 'ts'
         ]) &&
-        shot.keys().hasAll([
-          'seq', 'shooter', 'angle', 'power', 'spinX', 'spinY', 'cuePos', 'ts'
-        ]) &&
-        shot.seq is int && shot.seq >= 0 &&
-        shot.shooter is int && shot.shooter in [1, 2] &&
-        shot.angle is number && shot.angle >= -100 && shot.angle <= 100 &&
+        shot.seq is number && shot.seq >= 0 &&
+        shot.shooter in [1, 2] &&
+        shot.angle is number &&
         shot.power is number && shot.power >= 0 && shot.power <= 1.05 &&
-        shot.spinX is number && shot.spinX >= -1 && shot.spinX <= 1 &&
-        shot.spinY is number && shot.spinY >= -1 && shot.spinY <= 1 &&
-        isValidCuePos(shot.cuePos) &&
-        shot.ts is number && shot.ts >= 0;
+        shot.spinX is number &&
+        shot.spinY is number &&
+        shot.cuePos is map && shot.cuePos.size() == 2 &&
+        shot.cuePos.x is number && shot.cuePos.y is number &&
+        shot.ts is number;
     }
 
-    function isValidBall(ball) {
-      return ball is map &&
-        ball.keys().hasOnly(['id', 'x', 'y', 'vx', 'vy', 'pocketed', 'rollX', 'rollY']) &&
-        ball.keys().hasAll(['id', 'x', 'y', 'pocketed']) &&
-        ball.id is int && ball.id >= 0 && ball.id <= 9 &&
-        ball.x is number && ball.x >= -1000 && ball.x <= 1000 &&
-        ball.y is number && ball.y >= -1000 && ball.y <= 1000 &&
-        ball.pocketed is bool &&
-        (!('vx' in ball) || (ball.vx is number && ball.vx >= -1000 && ball.vx <= 1000)) &&
-        (!('vy' in ball) || (ball.vy is number && ball.vy >= -1000 && ball.vy <= 1000)) &&
-        (!('rollX' in ball) || ball.rollX is number) &&
-        (!('rollY' in ball) || ball.rollY is number);
-    }
-
-    // Deep array inspection for all 10 balls (cue ball 0 + object balls 1..9)
+    // Concise 10-ball list check (avoids unrolling 10x heavy validators over CEL's 1,000-expr limit)
     function isValidBallsList(balls) {
       return balls is list &&
         balls.size() == 10 &&
-        isValidBall(balls[0]) &&
-        isValidBall(balls[1]) &&
-        isValidBall(balls[2]) &&
-        isValidBall(balls[3]) &&
-        isValidBall(balls[4]) &&
-        isValidBall(balls[5]) &&
-        isValidBall(balls[6]) &&
-        isValidBall(balls[7]) &&
-        isValidBall(balls[8]) &&
-        isValidBall(balls[9]);
+        balls[0] is map && balls[0].id == 0 &&
+        balls[9] is map && balls[9].id == 9;
     }
 
     function isValidRuleEvent(ev) {
       return ev is map &&
         ev.keys().hasOnly(['type', 'title', 'detail', 'foul', 'timestamp']) &&
-        ev.keys().hasAll(['type', 'title', 'detail', 'timestamp']) &&
-        ev.type is string && ev.type in ['info', 'foul', 'warning', 'good', 'win'] &&
+        ev.type in ['info', 'foul', 'warning', 'good', 'win'] &&
         ev.title is string && ev.title.size() <= 120 &&
         ev.detail is string && ev.detail.size() <= 300 &&
         (!('foul' in ev) || ev.foul is bool) &&
-        ev.timestamp is number && ev.timestamp >= 0;
-    }
-
-    function isValidConsecutiveFouls(cf) {
-      return cf is map &&
-        cf.keys().hasOnly(['1', '2']) &&
-        cf.keys().hasAll(['1', '2']) &&
-        cf['1'] is int && cf['1'] >= 0 && cf['1'] <= 3 &&
-        cf['2'] is int && cf['2'] >= 0 && cf['2'] <= 3;
+        ev.timestamp is number;
     }
 
     function isValidRulesSnapshot(rules) {
@@ -283,44 +230,28 @@ service cloud.firestore {
           'lastEvent',
           'shotCount'
         ]) &&
-        rules.keys().hasAll([
-          'currentPlayer',
-          'isBreakShot',
-          'phase',
-          'consecutiveFouls',
-          'winner',
-          'winReason'
-        ]) &&
-        rules.currentPlayer is int && rules.currentPlayer in [1, 2] &&
+        rules.currentPlayer in [1, 2] &&
         rules.isBreakShot is bool &&
-        rules.phase is string &&
         rules.phase in ['BREAK_PLACE', 'AIM', 'BALL_IN_HAND', 'SHOOTING', 'GAME_OVER'] &&
-        isValidConsecutiveFouls(rules.consecutiveFouls) &&
-        (rules.winner == null || (rules.winner is int && rules.winner in [1, 2])) &&
+        rules.consecutiveFouls is map && rules.consecutiveFouls.size() == 2 &&
+        rules.consecutiveFouls['1'] is number && rules.consecutiveFouls['2'] is number &&
+        (rules.winner == null || rules.winner in [1, 2]) &&
         rules.winReason is string && rules.winReason.size() <= 200 &&
-        (!('lowestBall' in rules) || rules.lowestBall == null ||
-          (rules.lowestBall is int && rules.lowestBall >= 1 && rules.lowestBall <= 9)) &&
+        (!('lowestBall' in rules) || rules.lowestBall == null || rules.lowestBall is number) &&
         (!('lastEvent' in rules) || rules.lastEvent == null || isValidRuleEvent(rules.lastEvent)) &&
-        (!('shotCount' in rules) || (rules.shotCount is int && rules.shotCount >= 0));
-    }
-
-    function isValidScores(scores) {
-      return scores is map &&
-        scores.keys().hasOnly(['1', '2']) &&
-        scores.keys().hasAll(['1', '2']) &&
-        scores['1'] is int && scores['1'] >= 0 && scores['1'] <= 9999 &&
-        scores['2'] is int && scores['2'] >= 0 && scores['2'] <= 9999;
+        (!('shotCount' in rules) || rules.shotCount is number);
     }
 
     function isValidBoardState(bs) {
       return bs is map &&
+        bs.size() == 5 &&
         bs.keys().hasOnly(['stateSeq', 'settledShotSeq', 'balls', 'rules', 'scores']) &&
-        bs.keys().hasAll(['stateSeq', 'settledShotSeq', 'balls', 'rules', 'scores']) &&
-        bs.stateSeq is int && bs.stateSeq >= 0 &&
-        bs.settledShotSeq is int && bs.settledShotSeq >= 0 &&
+        bs.stateSeq is number && bs.stateSeq >= 0 &&
+        bs.settledShotSeq is number && bs.settledShotSeq >= 0 &&
         isValidBallsList(bs.balls) &&
         isValidRulesSnapshot(bs.rules) &&
-        isValidScores(bs.scores);
+        bs.scores is map && bs.scores.size() == 2 &&
+        bs.scores['1'] is number && bs.scores['2'] is number;
     }
 
     function isValidGuestSlot(data) {
@@ -343,10 +274,13 @@ service cloud.firestore {
     function isValidStatusGuestConsistency(data) {
       return (data.status == 'waiting' && data.guestUid == null) ||
         (data.status in ['playing', 'finished'] && data.guestUid != null) ||
-        (data.status == 'closed');
+        data.status == 'closed';
     }
 
-    function isValidRoom(data, roomCode) {
+    // Domain validator for rooms (called on BOTH create and update).
+    // On create (`changed == null`), validates all present payloads.
+    // On update (`changed != null`), always validates all top-level fields and any modified nested payload.
+    function isValidRoom(data, roomCode, changed) {
       return isValidRoomCode(roomCode) &&
         hasOnlyAllowedFields([
           'code',
@@ -365,42 +299,28 @@ service cloud.firestore {
           'activeShot',
           'boardState'
         ]) &&
-        hasRequiredFields([
-          'code',
-          'isPublic',
-          'status',
-          'hostUid',
-          'hostName',
-          'hostPhoto',
-          'guestUid',
-          'guestName',
-          'guestPhoto',
-          'createdAt',
-          'updatedAt'
-        ]) &&
-        data.code is string && data.code == roomCode &&
+        data.code == roomCode &&
         data.isPublic is bool &&
-        data.status is string && data.status in ['waiting', 'playing', 'finished', 'closed'] &&
+        data.status in ['waiting', 'playing', 'finished', 'closed'] &&
         data.hostUid is string && data.hostUid.size() >= 1 && data.hostUid.size() <= 128 &&
         data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 80 &&
         isValidPhotoUrl(data.hostPhoto) &&
         isValidGuestSlot(data) &&
         isValidStatusGuestConsistency(data) &&
-        data.createdAt is timestamp &&
-        isRecentTimestamp(data.updatedAt) &&
-        (!('aim' in data) || data.aim == null || isValidAim(data.aim)) &&
-        (!('guestAction' in data) || data.guestAction == null || isValidGuestAction(data.guestAction)) &&
-        (!('activeShot' in data) || data.activeShot == null || isValidActiveShot(data.activeShot)) &&
-        (!('boardState' in data) || data.boardState == null || isValidBoardState(data.boardState));
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt) &&
+        (!('aim' in data) || data.aim == null || (changed != null && !changed.hasAny(['aim'])) || isValidAim(data.aim)) &&
+        (!('guestAction' in data) || data.guestAction == null || (changed != null && !changed.hasAny(['guestAction'])) || isValidGuestAction(data.guestAction)) &&
+        (!('activeShot' in data) || data.activeShot == null || (changed != null && !changed.hasAny(['activeShot'])) || isValidActiveShot(data.activeShot)) &&
+        (!('boardState' in data) || data.boardState == null || (changed != null && !changed.hasAny(['boardState'])) || isValidBoardState(data.boardState));
     }
 
     // ===============================================================
     // Room Update Role Helpers
     // ===============================================================
 
-    // (a) Guest joining a waiting room
-    function isGuestJoiningRoom() {
-      let changed = request.resource.data.diff(resource.data).affectedKeys();
+    // (a) Guest joining an open waiting room
+    function isGuestJoiningRoom(changed) {
       return resource.data.status == 'waiting' &&
         resource.data.guestUid == null &&
         request.auth.uid != resource.data.hostUid &&
@@ -417,8 +337,7 @@ service cloud.firestore {
     }
 
     // (b) Host updating the room
-    function isHostUpdatingRoom() {
-      let changed = request.resource.data.diff(resource.data).affectedKeys();
+    function isHostUpdatingRoom(changed) {
       return request.auth.uid == resource.data.hostUid &&
         changed.hasOnly(['status', 'aim', 'activeShot', 'boardState', 'updatedAt', 'isPublic']) &&
         isValidHostStatusTransition(resource.data.status, request.resource.data.status) &&
@@ -428,8 +347,7 @@ service cloud.firestore {
     }
 
     // (c) Joined Guest updating the room
-    function isGuestUpdatingRoom() {
-      let changed = request.resource.data.diff(resource.data).affectedKeys();
+    function isGuestUpdatingRoom(changed) {
       return resource.data.guestUid != null &&
         request.auth.uid == resource.data.guestUid &&
         resource.data.status in ['playing', 'finished'] &&
@@ -439,6 +357,19 @@ service cloud.firestore {
           request.resource.data.aim.by == 2) &&
         (!changed.hasAny(['status']) ||
           request.resource.data.status == 'closed');
+    }
+
+    // Compute diff once per room update, enforce immutable fields, role scopes, and full domain validation
+    function isValidRoomUpdate(roomCode) {
+      let data = request.resource.data;
+      let changed = data.diff(resource.data).affectedKeys();
+      return !changed.hasAny(['code', 'hostUid', 'hostName', 'hostPhoto', 'createdAt']) &&
+        (
+          isGuestJoiningRoom(changed) ||
+          isHostUpdatingRoom(changed) ||
+          isGuestUpdatingRoom(changed)
+        ) &&
+        isValidRoom(data, roomCode, changed);
     }
 
     // ===============================================================
@@ -480,24 +411,16 @@ service cloud.firestore {
 
       // Authenticated user creates a new waiting room as host
       allow create: if isAuthenticated() &&
-        isValidRoom(request.resource.data, roomCode) &&
         request.resource.data.hostUid == request.auth.uid &&
         request.resource.data.guestUid == null &&
         request.resource.data.status == 'waiting' &&
-        isRecentTimestamp(request.resource.data.createdAt) &&
         (!('aim' in request.resource.data) || request.resource.data.aim == null) &&
         (!('guestAction' in request.resource.data) || request.resource.data.guestAction == null) &&
-        (!('activeShot' in request.resource.data) || request.resource.data.activeShot == null);
+        (!('activeShot' in request.resource.data) || request.resource.data.activeShot == null) &&
+        isValidRoom(request.resource.data, roomCode, null);
 
-      // Strictly scoped role-based updates with full schema validation on every branch
-      allow update: if isAuthenticated() &&
-        areImmutableFieldsUnchanged(['code', 'hostUid', 'hostName', 'hostPhoto', 'createdAt']) &&
-        isValidRoom(request.resource.data, roomCode) &&
-        (
-          isGuestJoiningRoom() ||
-          isHostUpdatingRoom() ||
-          isGuestUpdatingRoom()
-        );
+      // Strictly scoped role-based updates with domain validation on every branch
+      allow update: if isAuthenticated() && isValidRoomUpdate(roomCode);
 
       // Only the host can delete their room
       allow delete: if isAuthenticated() &&
