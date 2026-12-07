@@ -1,0 +1,690 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="theme-color" content="#07111a" />
+  <title>Bi-a 9 Bóng Pro — Box2D, WebRTC & Firebase Online</title>
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Box2D (Planck.js) Physics Engine CDN (multi-CDN fallback handled in main.js) -->
+  <script src="https://cdn.jsdelivr.net/npm/planck/dist/planck.min.js"></script>
+
+  <!-- PeerJS (WebRTC P2P for LAN/Wi-Fi) CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js"></script>
+
+  <!-- Firebase Web SDK (Google Auth + Cloud Firestore for 3G/4G Online Multiplayer) -->
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+
+  <!-- QRCode.js CDN -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      background: radial-gradient(circle at 50% 20%, #0f2537 0%, #07111a 65%, #04090e 100%);
+      color: #f8fafc;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      overscroll-behavior: none;
+      -webkit-user-select: none;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    .touch-none-strict {
+      touch-action: none;
+      -webkit-touch-callout: none;
+    }
+
+    /* Custom sleek Fine-Tune range slider */
+    input[type="range"].fine-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      background: transparent;
+      height: 30px;
+    }
+    input[type="range"].fine-slider::-webkit-slider-runnable-track {
+      height: 6px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, rgba(148,163,184,0.25) 0%, rgba(52,211,153,0.65) 50%, rgba(148,163,184,0.25) 100%);
+    }
+    input[type="range"].fine-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 24px;
+      height: 24px;
+      border-radius: 999px;
+      background: #f8fafc;
+      border: 3px solid #10b981;
+      margin-top: -9px;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55);
+      cursor: pointer;
+    }
+    input[type="range"].fine-slider::-moz-range-track {
+      height: 6px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, rgba(148,163,184,0.25) 0%, rgba(52,211,153,0.65) 50%, rgba(148,163,184,0.25) 100%);
+    }
+    input[type="range"].fine-slider::-moz-range-thumb {
+      width: 22px;
+      height: 22px;
+      border-radius: 999px;
+      background: #f8fafc;
+      border: 3px solid #10b981;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55);
+      cursor: pointer;
+    }
+
+    /* Ball 9 authentic yellow stripe badge in HUD */
+    .ball-9-badge {
+      background: linear-gradient(180deg, #f8fafc 0%, #f8fafc 22%, #facc15 23%, #facc15 77%, #f8fafc 78%, #f8fafc 100%);
+    }
+
+    /* Power bar gradient */
+    .power-fill-grad {
+      background: linear-gradient(180deg, #10b981 0%, #eab308 55%, #f97316 80%, #ef4444 100%);
+    }
+
+    /* QR container crisp styling */
+    #qrContainer img, #qrContainer canvas {
+      margin: 0 auto;
+      border-radius: 8px;
+    }
+
+    @keyframes pulseGlow {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(250, 204, 21, 0.55); }
+      50% { box-shadow: 0 0 0 6px rgba(250, 204, 21, 0); }
+    }
+    .target-pulse {
+      animation: pulseGlow 1.5s infinite;
+    }
+
+    /* 3D Ivory Cue Ball surface for Spin / English selector */
+    .cue-ball-sphere {
+      background: radial-gradient(circle at 32% 30%, #ffffff 0%, #f1f5f9 45%, #cbd5e1 80%, #94a3b8 100%);
+      box-shadow: inset -6px -8px 14px rgba(15, 23, 42, 0.28), 0 6px 18px rgba(0, 0, 0, 0.5);
+    }
+    .cue-ball-mini {
+      background: radial-gradient(circle at 32% 30%, #ffffff 0%, #f1f5f9 50%, #cbd5e1 100%);
+      box-shadow: inset -2px -3px 5px rgba(15, 23, 42, 0.3), 0 2px 6px rgba(0, 0, 0, 0.45);
+    }
+  </style>
+</head>
+<body class="flex flex-col h-[100dvh] w-screen overflow-hidden">
+
+  <!-- ==================== TOP HUD ==================== -->
+  <header class="shrink-0 z-20 px-2 pt-[max(6px,env(safe-area-inset-top))] pb-1.5 bg-slate-950/75 backdrop-blur-md border-b border-white/10">
+    <div class="max-w-3xl mx-auto flex flex-col gap-1.5">
+      <!-- Row 1: Players + Utility Actions -->
+      <div class="flex items-center justify-between gap-2">
+        <!-- Player 1 Card -->
+        <div id="p1Card" class="flex-1 min-w-0 flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-slate-900/90 border border-emerald-400/50 transition-all">
+          <div class="relative w-7 h-7 rounded-full bg-emerald-500/20 border border-emerald-400 flex items-center justify-center text-xs font-extrabold text-emerald-300 shrink-0 overflow-hidden">
+            <span>P1</span>
+            <img id="p1Avatar" alt="" referrerpolicy="no-referrer" class="hidden absolute inset-0 w-full h-full object-cover" />
+          </div>
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-1.5">
+              <span id="p1Name" class="text-xs font-bold truncate text-white">Người chơi 1</span>
+              <span id="p1Score" class="text-[11px] font-bold px-1.5 py-0.2 rounded bg-white/10 text-amber-300">0</span>
+            </div>
+            <div class="flex items-center gap-1 mt-0.5">
+              <span class="text-[10px] text-slate-400">Lỗi:</span>
+              <span id="p1Fouls" class="flex items-center gap-1"></span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Center Controls: Connection / Sound / Rules / Menu -->
+        <div class="flex items-center gap-1 shrink-0">
+          <div id="netBadge" class="hidden items-center gap-1 px-2 py-1 rounded-lg bg-emerald-500/15 border border-emerald-400/30 text-[10px] font-semibold text-emerald-300">
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+            <span id="netBadgeText">P2P</span>
+          </div>
+          <button id="btnMute" title="Bật/Tắt âm thanh"
+                  class="w-8 h-8 rounded-lg bg-slate-800/90 border border-white/10 flex items-center justify-center text-slate-200 active:scale-95 transition">
+            <span id="muteIcon">🔊</span>
+          </button>
+          <button id="btnRules" title="Luật chơi 9-Ball"
+                  class="w-8 h-8 rounded-lg bg-slate-800/90 border border-white/10 flex items-center justify-center text-xs font-bold text-amber-300 active:scale-95 transition">
+            ?
+          </button>
+          <button id="btnLobby" title="Mở sảnh chờ"
+                  class="px-2.5 h-8 rounded-lg bg-slate-800/90 border border-white/10 flex items-center justify-center text-xs font-semibold text-slate-200 active:scale-95 transition">
+            Sảnh
+          </button>
+        </div>
+
+        <!-- Player 2 Card -->
+        <div id="p2Card" class="flex-1 min-w-0 flex items-center justify-end gap-2 px-2.5 py-1.5 rounded-xl bg-slate-900/70 border border-white/10 transition-all">
+          <div class="min-w-0 flex-1 text-right">
+            <div class="flex items-center justify-end gap-1.5">
+              <span id="p2Score" class="text-[11px] font-bold px-1.5 py-0.2 rounded bg-white/10 text-amber-300">0</span>
+              <span id="p2Name" class="text-xs font-bold truncate text-slate-200">Người chơi 2</span>
+            </div>
+            <div class="flex items-center justify-end gap-1 mt-0.5">
+              <span id="p2Fouls" class="flex items-center gap-1"></span>
+              <span class="text-[10px] text-slate-400">:Lỗi</span>
+            </div>
+          </div>
+          <div class="relative w-7 h-7 rounded-full bg-sky-500/20 border border-sky-400/70 flex items-center justify-center text-xs font-extrabold text-sky-300 shrink-0 overflow-hidden">
+            <span>P2</span>
+            <img id="p2Avatar" alt="" referrerpolicy="no-referrer" class="hidden absolute inset-0 w-full h-full object-cover" />
+          </div>
+        </div>
+      </div>
+
+      <!-- Row 2: Balls 1..9 Status Tray -->
+      <div class="flex items-center justify-between gap-2 px-1">
+        <div id="turnStatusPill" class="text-[11px] font-semibold text-emerald-300 truncate">
+          Lượt P1 • Chạm bi #1 trước
+        </div>
+        <div id="ballTray" class="flex items-center gap-1 shrink-0"></div>
+      </div>
+    </div>
+  </header>
+
+  <!-- ==================== MAIN PLAY AREA ==================== -->
+  <main class="relative flex-1 min-h-0 flex items-stretch overflow-hidden touch-none-strict">
+    <!-- Floating Event Banner (Fouls / Good shots / Warnings) -->
+    <div id="eventBanner"
+         class="pointer-events-none absolute top-2 left-1/2 -translate-x-1/2 z-20 max-w-[88%] px-3.5 py-2 rounded-xl bg-slate-900/92 border border-white/15 shadow-2xl backdrop-blur-md text-center opacity-0 transition-all duration-300 -translate-y-2">
+      <div id="eventBannerTitle" class="text-xs font-extrabold tracking-wide text-amber-300"></div>
+      <div id="eventBannerDetail" class="text-[11px] text-slate-200 mt-0.5 leading-snug"></div>
+    </div>
+
+    <!-- Canvas Container -->
+    <div id="canvasWrap" class="relative flex-1 min-w-0 h-full flex items-center justify-center touch-none-strict">
+      <canvas id="poolCanvas" class="block touch-none-strict"></canvas>
+
+      <!-- Opponent turn waiting pill -->
+      <div id="waitOpponentBadge"
+           class="hidden pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 px-3.5 py-1.5 rounded-full bg-slate-950/85 border border-sky-400/40 text-xs font-semibold text-sky-300 shadow-lg backdrop-blur">
+        ⏳ Đang chờ đối thủ thực hiện lượt đánh...
+      </div>
+
+      <!-- Floating Interactive Cue-Ball Strike Position (Áp-phê) Popover -->
+      <div id="spinPopover"
+           class="hidden absolute bottom-2 left-2 z-30 w-[236px] rounded-2xl bg-slate-950/92 border border-white/15 shadow-2xl backdrop-blur-md p-3 space-y-2.5 touch-none-strict">
+        <div class="flex items-center justify-between gap-2">
+          <div>
+            <div class="text-[11px] font-extrabold text-white tracking-wide">ĐIỂM CHỌC BI CÁI</div>
+            <div id="spinModeLabel" class="text-[10px] font-semibold text-emerald-300">Đánh tâm (Stun)</div>
+          </div>
+          <button id="btnCloseSpin" type="button"
+                  class="w-7 h-7 rounded-lg bg-slate-800 border border-white/10 text-xs font-bold text-slate-300 active:scale-90 transition">
+            ✕
+          </button>
+        </div>
+
+        <!-- Draggable 3D Cue Ball Pad -->
+        <div class="flex justify-center py-0.5">
+          <div id="spinPad"
+               class="relative w-[144px] h-[144px] rounded-full cue-ball-sphere border-2 border-white/40 cursor-crosshair touch-none-strict">
+            <!-- Safe miscue limit ring (85%) -->
+            <div class="pointer-events-none absolute inset-[10.5px] rounded-full border border-dashed border-slate-500/45"></div>
+            <!-- Crosshairs -->
+            <div class="pointer-events-none absolute left-1/2 top-3 bottom-3 w-px bg-slate-400/45 -translate-x-1/2"></div>
+            <div class="pointer-events-none absolute top-1/2 left-3 right-3 h-px bg-slate-400/45 -translate-y-1/2"></div>
+            <!-- Directional micro labels -->
+            <span class="pointer-events-none absolute top-1.5 left-1/2 -translate-x-1/2 text-[8px] font-extrabold tracking-wider text-amber-700/80">CULE</span>
+            <span class="pointer-events-none absolute bottom-1.5 left-1/2 -translate-x-1/2 text-[8px] font-extrabold tracking-wider text-pink-700/80">TRÔ</span>
+            <span class="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-[8px] font-extrabold text-sky-700/80">L</span>
+            <span class="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[8px] font-extrabold text-sky-700/80">R</span>
+
+            <!-- Red Chalk Tip Strike Point Dot -->
+            <div id="spinPadDot"
+                 class="pointer-events-none absolute w-5 h-5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-red-600 border-2 border-white shadow-[0_0_10px_rgba(239,68,68,0.85)]"
+                 style="left: 50%; top: 50%;">
+              <div class="w-1.5 h-1.5 rounded-full bg-sky-300 absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 1-Tap Mobile Spin Presets -->
+        <div class="grid grid-cols-5 gap-1">
+          <button type="button" data-spin-preset="0,0"
+                  class="spin-preset-btn py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-white/10 text-[10px] font-bold text-slate-200 active:scale-95 transition">
+            Tâm
+          </button>
+          <button type="button" data-spin-preset="0,0.75"
+                  class="spin-preset-btn py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-amber-400/25 text-[10px] font-bold text-amber-300 active:scale-95 transition">
+            Cule
+          </button>
+          <button type="button" data-spin-preset="0,-0.75"
+                  class="spin-preset-btn py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-pink-400/25 text-[10px] font-bold text-pink-300 active:scale-95 transition">
+            Trô
+          </button>
+          <button type="button" data-spin-preset="-0.75,0"
+                  class="spin-preset-btn py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-sky-400/25 text-[10px] font-bold text-sky-300 active:scale-95 transition">
+            Trái
+          </button>
+          <button type="button" data-spin-preset="0.75,0"
+                  class="spin-preset-btn py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-sky-400/25 text-[10px] font-bold text-sky-300 active:scale-95 transition">
+            Phải
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Right-Side Vertical Power Bar (Thumb-Ergonomic) -->
+    <aside id="powerDock"
+           class="shrink-0 w-14 sm:w-16 flex flex-col items-center justify-center py-4 pr-2 pl-1 z-10 touch-none-strict">
+      <div id="powerLabel" class="text-[10px] font-extrabold tracking-wider text-slate-300 mb-2 uppercase">
+        LỰC
+      </div>
+
+      <!-- Interactive Pull-Down Track -->
+      <div id="powerTrack"
+           class="relative w-9 flex-1 max-h-[300px] min-h-[160px] rounded-full bg-slate-900/90 border border-white/15 shadow-inner overflow-visible touch-none-strict cursor-ns-resize">
+        <!-- Tick marks -->
+        <div class="pointer-events-none absolute inset-x-1.5 top-1/4 h-px bg-white/15"></div>
+        <div class="pointer-events-none absolute inset-x-1.5 top-1/2 h-px bg-white/25"></div>
+        <div class="pointer-events-none absolute inset-x-1.5 top-3/4 h-px bg-white/15"></div>
+
+        <!-- Fill bar (expands downward as you pull) -->
+        <div class="absolute inset-1 rounded-full overflow-hidden pointer-events-none">
+          <div id="powerFill" class="w-full h-0 power-fill-grad transition-[opacity] duration-75 rounded-full"></div>
+        </div>
+
+        <!-- Draggable Cue Pull Handle -->
+        <div id="powerThumb"
+             class="pointer-events-none absolute left-1/2 -translate-x-1/2 -translate-y-1/2 top-0 w-10 h-6 rounded-lg bg-white border-2 border-slate-900 shadow-lg flex items-center justify-center">
+          <div class="w-5 h-1 rounded-full bg-slate-700"></div>
+        </div>
+      </div>
+
+      <div class="text-[9px] text-slate-400 text-center mt-2 leading-tight">
+        Kéo xuống<br />thả để đánh
+      </div>
+    </aside>
+  </main>
+
+  <!-- ==================== BOTTOM FINE-TUNE & SPIN DOCK ==================== -->
+  <footer class="shrink-0 z-20 px-2.5 pt-1.5 pb-[max(8px,env(safe-area-inset-bottom))] bg-slate-950/85 backdrop-blur-md border-t border-white/10">
+    <div class="max-w-xl mx-auto flex items-center gap-2">
+      <!-- Cue Ball Strike-Point (Áp-phê) Trigger -->
+      <button id="btnSpinToggle" type="button" title="Chọn điểm chọc bi cái (Cule / Trô / Áp-phê)"
+              class="relative flex items-center gap-1.5 pl-1 pr-2 py-1 rounded-2xl bg-slate-900 border border-white/15 active:scale-95 transition shrink-0">
+        <span class="relative w-8 h-8 rounded-full cue-ball-mini block shrink-0">
+          <span class="absolute left-1/2 top-1 bottom-1 w-px bg-slate-400/50 -translate-x-1/2"></span>
+          <span class="absolute top-1/2 left-1 right-1 h-px bg-slate-400/50 -translate-y-1/2"></span>
+          <span id="miniSpinDot"
+                class="absolute w-2.5 h-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-red-600 border border-white shadow"
+                style="left: 50%; top: 50%;"></span>
+        </span>
+        <span class="text-left leading-tight">
+          <span class="block text-[9px] font-bold uppercase text-slate-400">Áp-phê</span>
+          <span id="miniSpinTag" class="block text-[10px] font-extrabold text-emerald-300">Tâm</span>
+        </span>
+      </button>
+
+      <button id="btnFineLeft" type="button"
+              class="w-9 h-9 rounded-xl bg-slate-800 border border-white/10 text-lg font-bold text-slate-200 active:scale-90 transition shrink-0 flex items-center justify-center">
+        −
+      </button>
+
+      <div class="flex-1 flex flex-col min-w-0">
+        <input id="fineTuneSlider" type="range" min="-100" max="100" value="0" step="1"
+               class="fine-slider w-full touch-none-strict" aria-label="Tinh chỉnh góc ngắm" />
+        <div class="flex justify-between text-[9px] text-slate-500 px-1 -mt-1">
+          <span>-6°</span>
+          <span id="controlHint" class="text-emerald-400/90 font-medium truncate px-1">Chạm & kéo mặt bàn để ngắm</span>
+          <span>+6°</span>
+        </div>
+      </div>
+
+      <button id="btnFineRight" type="button"
+              class="w-9 h-9 rounded-xl bg-slate-800 border border-white/10 text-lg font-bold text-slate-200 active:scale-90 transition shrink-0 flex items-center justify-center">
+        +
+      </button>
+    </div>
+  </footer>
+
+  <!-- ==================== LOBBY MODAL ==================== -->
+  <div id="lobbyModal" class="fixed inset-0 z-40 flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md">
+    <div class="w-full max-w-md rounded-3xl bg-slate-900 border border-white/15 shadow-2xl overflow-hidden max-h-[92dvh] flex flex-col">
+      <!-- Header -->
+      <div class="px-5 pt-5 pb-3.5 bg-gradient-to-br from-emerald-900/60 via-slate-900 to-slate-900 border-b border-white/10 text-center">
+        <div class="inline-flex items-center justify-center w-11 h-11 rounded-full ball-9-badge border-2 border-amber-300 shadow-lg mb-1.5">
+          <span class="w-5 h-5 rounded-full bg-white text-slate-950 font-black text-xs flex items-center justify-center">9</span>
+        </div>
+        <h1 class="text-xl font-black tracking-tight text-white">BI-A 9 BÓNG PRO</h1>
+        <p class="text-[11px] text-emerald-300/90 font-medium mt-0.5">
+          Box2D 60fps • Áp-phê 3D • Online 3G/4G Firebase & Wi-Fi P2P
+        </p>
+
+        <!-- Google Account Bar -->
+        <div class="mt-3 pt-2.5 border-t border-white/10">
+          <!-- Signed Out State -->
+          <div id="authSignedOutBar" class="flex items-center justify-center gap-2">
+            <button id="btnGoogleSignIn" type="button"
+                    class="flex-1 py-2 px-3 rounded-xl bg-white text-slate-900 font-bold text-xs shadow active:scale-[0.98] transition flex items-center justify-center gap-2">
+              <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"/>
+                <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"/>
+                <path fill="#FBBC05" d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z"/>
+                <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"/>
+              </svg>
+              <span>Đăng nhập Google (Chơi 3G/4G)</span>
+            </button>
+            <button id="btnOpenFbConfig" type="button" title="Cấu hình Firebase"
+                    class="px-2.5 py-2 rounded-xl bg-slate-800 border border-white/15 text-xs text-slate-300 active:scale-95 transition">
+              ⚙️
+            </button>
+          </div>
+
+          <!-- Signed In State -->
+          <div id="authSignedInBar" class="hidden flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-slate-950/75 border border-emerald-400/30">
+            <div class="flex items-center gap-2 min-w-0">
+              <img id="userAvatarImg" alt="" referrerpolicy="no-referrer"
+                   class="w-8 h-8 rounded-full border border-emerald-400 object-cover shrink-0 bg-slate-800" />
+              <div class="text-left min-w-0">
+                <div id="userDisplayName" class="text-xs font-bold text-white truncate">Cơ thủ</div>
+                <div id="userStatsText" class="text-[10px] text-emerald-300 font-semibold">Thắng 0 • Thua 0</div>
+              </div>
+            </div>
+            <button id="btnGoogleSignOut" type="button"
+                    class="px-2.5 py-1 rounded-lg bg-slate-800 border border-white/10 text-[10px] font-semibold text-slate-300 active:scale-95 transition shrink-0">
+              Đăng xuất
+            </button>
+          </div>
+
+          <div id="authErrorMsg" class="hidden mt-2 text-[11px] text-red-300 bg-red-950/50 border border-red-400/25 rounded-lg px-2.5 py-1.5 text-left leading-snug"></div>
+        </div>
+      </div>
+
+      <!-- Body -->
+      <div class="p-4 overflow-y-auto space-y-3.5">
+        <!-- Main Menu View -->
+        <div id="lobbyMenuView" class="space-y-2.5">
+          <!-- Primary: Firebase Online 3G/4G -->
+          <button id="btnOpenOnline"
+                  class="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-indigo-500 via-sky-500 to-cyan-400 text-slate-950 font-extrabold text-sm shadow-lg shadow-sky-950/50 active:scale-[0.98] transition flex items-center justify-between">
+            <span class="flex items-center gap-3">
+              <span class="text-xl">🌐</span>
+              <span class="text-left">
+                <span class="block">Chơi Online 3G / 4G (Firebase)</span>
+                <span class="block text-[11px] font-semibold text-slate-950/80">Đấu qua mạng di động • Đăng nhập Google</span>
+              </span>
+            </span>
+            <span class="text-lg">→</span>
+          </button>
+
+          <!-- Local Pass & Play -->
+          <button id="btnStartLocal"
+                  class="w-full py-3 px-4 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 text-slate-950 font-extrabold text-sm shadow-lg shadow-emerald-950/40 active:scale-[0.98] transition flex items-center justify-between">
+            <span class="flex items-center gap-3">
+              <span class="text-xl">🎱</span>
+              <span class="text-left">
+                <span class="block">Chơi 2 người trên 1 máy</span>
+                <span class="block text-[11px] font-semibold text-emerald-950/80">Pass & Play — Chơi ngay không cần mạng</span>
+              </span>
+            </span>
+            <span class="text-lg">→</span>
+          </button>
+
+          <!-- Wi-Fi Direct P2P (PeerJS) -->
+          <div class="pt-1">
+            <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-1 mb-1.5">
+              Chơi nhanh cùng Wi-Fi (PeerJS — không cần đăng nhập)
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <button id="btnOpenHost"
+                      class="py-2.5 px-3 rounded-xl bg-slate-800 border border-amber-400/30 text-white font-bold text-xs active:scale-[0.98] transition text-left">
+                <span class="block text-amber-300">📡 Tạo phòng Wi-Fi</span>
+                <span class="block text-[10px] font-normal text-slate-400 mt-0.5">Mã phòng & QR</span>
+              </button>
+              <button id="btnOpenJoin"
+                      class="py-2.5 px-3 rounded-xl bg-slate-800 border border-sky-400/30 text-white font-bold text-xs active:scale-[0.98] transition text-left">
+                <span class="block text-sky-300">🔗 Vào mã Wi-Fi</span>
+                <span class="block text-[10px] font-normal text-slate-400 mt-0.5">Nhập mã 5 ký tự</span>
+              </button>
+            </div>
+          </div>
+
+          <button id="btnCloseLobbyResume"
+                  class="hidden w-full py-2.5 rounded-xl bg-white/5 border border-white/10 text-xs font-semibold text-slate-300 active:scale-[0.98] transition">
+            Quay lại ván đang chơi
+          </button>
+        </div>
+
+        <!-- Online 3G/4G (Firebase) Lobby View -->
+        <div id="lobbyOnlineView" class="hidden space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-extrabold text-sky-300 uppercase tracking-wider">🌐 Sảnh Online 3G / 4G</span>
+            <button id="btnOnlineBackMenu" type="button" class="text-xs text-slate-400 font-semibold">← Quay lại</button>
+          </div>
+
+          <div id="onlineStatusMsg" class="hidden text-xs font-medium px-3 py-2 rounded-xl bg-slate-950/80 border border-white/10 text-center"></div>
+
+          <!-- Create Online Room -->
+          <div class="p-3 rounded-2xl bg-slate-950/75 border border-white/10 space-y-2.5">
+            <label class="flex items-center justify-between text-xs text-slate-300 cursor-pointer">
+              <span>Hiển thị phòng công khai trên sảnh</span>
+              <input id="chkOnlinePublic" type="checkbox" checked class="w-4 h-4 accent-sky-400 rounded" />
+            </label>
+            <button id="btnCreateOnlineRoom" type="button"
+                    class="w-full py-3 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-500 text-white font-extrabold text-xs shadow active:scale-[0.98] transition">
+              ➕ Tạo phòng Online (3G/4G)
+            </button>
+          </div>
+
+          <!-- Join Online Room by Code -->
+          <div class="flex gap-2">
+            <input id="onlineJoinCodeInput" type="text" maxlength="6" autocomplete="off" autocorrect="off" spellcheck="false"
+                   placeholder="Nhập mã phòng (VD: K7M4P)"
+                   class="flex-1 px-3 py-2.5 rounded-xl bg-slate-950 border border-white/15 text-sm font-black tracking-widest uppercase font-mono text-white focus:outline-none focus:border-sky-400" />
+            <button id="btnJoinOnlineCode" type="button"
+                    class="px-4 py-2.5 rounded-xl bg-emerald-500 text-slate-950 font-extrabold text-xs active:scale-95 transition shrink-0">
+              Vào mã
+            </button>
+          </div>
+
+          <!-- Live Public Rooms List -->
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between text-[11px] font-bold text-slate-400">
+              <span>Phòng công khai đang chờ</span>
+              <span class="text-[10px] text-emerald-400">● Live</span>
+            </div>
+            <div id="publicRoomsList" class="space-y-1.5 max-h-40 overflow-y-auto pr-0.5">
+              <div class="text-center text-xs text-slate-500 py-4 rounded-xl bg-slate-950/50 border border-white/5">
+                Chưa có phòng công khai nào. Hãy tạo phòng mới!
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Online 3G/4G Host Waiting View -->
+        <div id="lobbyOnlineHostView" class="hidden space-y-3.5 text-center">
+          <div class="text-xs font-extrabold text-sky-300 uppercase tracking-wider">🌐 Phòng Online 3G/4G của bạn</div>
+          <div class="p-4 rounded-2xl bg-slate-950/80 border border-sky-400/25 space-y-3">
+            <div class="text-[11px] text-slate-400">Gửi mã hoặc quét QR cho bạn bè (dùng 3G/4G/Wi-Fi đều vào được):</div>
+            <div class="flex items-center justify-center gap-2">
+              <span id="onlineHostCode" class="text-3xl font-black tracking-[0.25em] text-white font-mono">-----</span>
+              <button id="btnCopyOnlineCode" type="button"
+                      class="px-2.5 py-1.5 rounded-lg bg-slate-800 border border-white/15 text-xs font-semibold text-sky-300 active:scale-95 transition">
+                Sao chép
+              </button>
+            </div>
+            <div class="flex justify-center py-1">
+              <div id="onlineQrContainer" class="p-2 bg-white rounded-xl inline-block min-w-[152px] min-h-[152px] flex items-center justify-center"></div>
+            </div>
+            <div id="onlineHostStatus" class="text-xs text-sky-300 font-medium flex items-center justify-center gap-2">
+              <span class="w-2 h-2 rounded-full bg-sky-400 animate-ping"></span>
+              <span>Đang chờ đối thủ vào phòng...</span>
+            </div>
+          </div>
+          <button id="btnCancelOnlineHost" type="button"
+                  class="w-full py-3 rounded-xl bg-slate-800 border border-white/10 text-sm font-semibold text-slate-300 active:scale-[0.98] transition">
+            ← Hủy phòng & quay lại
+          </button>
+        </div>
+
+        <!-- Host Room View -->
+        <div id="lobbyHostView" class="hidden space-y-4 text-center">
+          <div class="text-xs font-semibold text-amber-300 uppercase tracking-wider">Phòng của bạn (Host)</div>
+
+          <div class="p-4 rounded-2xl bg-slate-950/80 border border-white/10 space-y-3">
+            <div class="text-[11px] text-slate-400">Mã phòng (đọc hoặc quét QR trên máy thứ 2):</div>
+            <div class="flex items-center justify-center gap-2">
+              <span id="hostRoomCode" class="text-3xl font-black tracking-[0.25em] text-white font-mono">-----</span>
+              <button id="btnCopyCode"
+                      class="px-2.5 py-1.5 rounded-lg bg-slate-800 border border-white/15 text-xs font-semibold text-emerald-300 active:scale-95 transition">
+                Sao chép
+              </button>
+            </div>
+
+            <!-- QR Code -->
+            <div class="flex justify-center py-2">
+              <div id="qrContainer" class="p-2.5 bg-white rounded-xl inline-block min-w-[164px] min-h-[164px] flex items-center justify-center">
+                <span class="text-xs text-slate-500">Đang tạo QR...</span>
+              </div>
+            </div>
+
+            <div id="hostStatusMsg" class="text-xs text-emerald-300 font-medium flex items-center justify-center gap-2">
+              <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
+              <span>Đang khởi tạo PeerJS...</span>
+            </div>
+          </div>
+
+          <button id="btnCancelHost"
+                  class="w-full py-3 rounded-xl bg-slate-800 border border-white/10 text-sm font-semibold text-slate-300 active:scale-[0.98] transition">
+            ← Hủy & quay lại
+          </button>
+        </div>
+
+        <!-- Join Room View -->
+        <div id="lobbyJoinView" class="hidden space-y-4">
+          <div class="text-center text-xs font-semibold text-sky-300 uppercase tracking-wider">Tham gia phòng (Client)</div>
+
+          <div class="space-y-2">
+            <label for="joinCodeInput" class="block text-xs text-slate-400">Nhập mã phòng từ máy Host:</label>
+            <input id="joinCodeInput" type="text" maxlength="6" autocomplete="off" autocorrect="off" spellcheck="false"
+                   placeholder="VD: K7M4P"
+                   class="w-full px-4 py-3.5 rounded-2xl bg-slate-950 border border-white/15 text-center text-2xl font-black tracking-[0.25em] uppercase font-mono text-white focus:outline-none focus:border-sky-400" />
+          </div>
+
+          <div id="joinStatusMsg" class="hidden text-center text-xs font-medium px-3 py-2 rounded-xl bg-slate-950/70 border border-white/10"></div>
+
+          <button id="btnConnectRoom"
+                  class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-sky-500 to-blue-500 text-slate-950 font-extrabold text-sm shadow-lg active:scale-[0.98] transition">
+            Kết nối ngay
+          </button>
+
+          <button id="btnCancelJoin"
+                  class="w-full py-3 rounded-xl bg-slate-800 border border-white/10 text-sm font-semibold text-slate-300 active:scale-[0.98] transition">
+            ← Quay lại
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== GAME OVER / REMATCH MODAL ==================== -->
+  <div id="gameOverModal" class="hidden fixed inset-0 z-40 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md">
+    <div class="w-full max-w-sm rounded-3xl bg-slate-900 border border-amber-400/30 shadow-2xl p-6 text-center space-y-4">
+      <div class="text-5xl">🏆</div>
+      <div>
+        <h2 id="winnerTitle" class="text-2xl font-black text-amber-300">Người chơi 1 Thắng!</h2>
+        <p id="winnerReason" class="text-xs text-slate-300 mt-1 leading-relaxed"></p>
+      </div>
+      <div class="flex items-center justify-center gap-6 py-3 rounded-2xl bg-slate-950/80 border border-white/10">
+        <div>
+          <div class="text-[10px] uppercase text-slate-400">Người chơi 1</div>
+          <div id="finalScoreP1" class="text-2xl font-black text-emerald-400">0</div>
+        </div>
+        <div class="text-slate-600 font-bold">VS</div>
+        <div>
+          <div class="text-[10px] uppercase text-slate-400">Người chơi 2</div>
+          <div id="finalScoreP2" class="text-2xl font-black text-sky-400">0</div>
+        </div>
+      </div>
+      <div class="flex flex-col gap-2.5">
+        <button id="btnRematch"
+                class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 text-slate-950 font-extrabold text-sm active:scale-[0.98] transition">
+          🔄 Chơi ván mới
+        </button>
+        <button id="btnBackToLobby"
+                class="w-full py-3 rounded-xl bg-slate-800 border border-white/10 text-sm font-semibold text-slate-300 active:scale-[0.98] transition">
+          Về Sảnh chờ
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== RULES MODAL ==================== -->
+  <div id="rulesModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md">
+    <div class="w-full max-w-md rounded-3xl bg-slate-900 border border-white/15 shadow-2xl p-5 max-h-[85dvh] overflow-y-auto space-y-3">
+      <div class="flex items-center justify-between border-b border-white/10 pb-2.5">
+        <h3 class="text-base font-extrabold text-amber-300">📖 Luật chơi Bi-a 9 Bóng & Điều khiển</h3>
+        <button id="btnCloseRules" class="w-8 h-8 rounded-lg bg-slate-800 text-slate-300 font-bold">✕</button>
+      </div>
+
+      <div class="text-xs text-slate-300 space-y-2.5 leading-relaxed">
+        <p><strong class="text-white">1. Xếp bi hình thoi:</strong> Bi số <span class="text-amber-300 font-bold">1</span> ở đỉnh trước (chấm cuối bàn), bi số <span class="text-amber-300 font-bold">9 (sọc vàng)</span> ở chính giữa.</p>
+        <p><strong class="text-white">2. Chạm bi nhỏ nhất trước:</strong> Trong mọi lượt đánh, bi cái bắt buộc phải chạm viên bi có số nhỏ nhất trên bàn đầu tiên (được đánh dấu vòng sáng vàng).</p>
+        <p><strong class="text-white">3. Phạm lỗi (Foul) & Đặt bi tự do (Ball-in-Hand):</strong> Xảy ra khi bi cái rơi lỗ, không chạm bi nào, chạm sai bi nhỏ nhất, hoặc không có bi nào vào lỗ/chạm băng sau va chạm. Đối thủ được kéo đặt bi cái tự do trên bàn.</p>
+        <p><strong class="text-white">4. Điều kiện thắng:</strong> Đưa bi số 9 vào lỗ hợp lệ (kể cả đánh cộng/combo) hoặc thắng ngay cú phá bi (<span class="text-emerald-300 font-bold">Golden Break</span>). Phạm <span class="text-red-400 font-bold">3 lỗi liên tiếp</span> sẽ bị xử thua ngay lập tức!</p>
+        <div class="p-3 rounded-xl bg-slate-950/80 border border-white/10 space-y-1">
+          <div class="font-bold text-emerald-300">🎮 Điều khiển cảm ứng:</div>
+          <div>• <strong>Chạm & kéo trên bàn:</strong> Xoay góc cơ (chạm nhanh vào 1 điểm để ngắm thẳng tới điểm đó).</div>
+          <div>• <strong>Đặt bi tự do:</strong> Chạm trực tiếp vào bi cái rồi kéo đến vị trí mong muốn.</div>
+          <div>• <strong>Điểm chọc bi cái (Áp-phê):</strong> Bấm nút bi trắng góc dưới trái để chọn chọc <strong>Trên (Cule/Follow)</strong>, <strong>Dưới (Trô/Draw)</strong>, <strong>Trái/Phải (Áp-phê bật băng)</strong>.</div>
+          <div>• <strong>Thanh Tinh chỉnh (±6°):</strong> Căn góc siêu chính xác cho cú cắt xa.</div>
+          <div>• <strong>Thanh Lực (bên phải):</strong> Kéo xuống để lấy đà, thả để đánh (kéo trượt ra ngoài để hủy).</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== FIREBASE QUICK CONFIG MODAL ==================== -->
+  <div id="fbConfigModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md">
+    <div class="w-full max-w-md rounded-3xl bg-slate-900 border border-white/15 shadow-2xl p-5 space-y-3">
+      <div class="flex items-center justify-between border-b border-white/10 pb-2.5">
+        <h3 class="text-sm font-extrabold text-sky-300">⚙️ Cấu hình Firebase (Online 3G/4G)</h3>
+        <button id="btnCloseFbConfig" type="button" class="w-8 h-8 rounded-lg bg-slate-800 text-slate-300 font-bold">✕</button>
+      </div>
+      <p class="text-[11px] text-slate-300 leading-relaxed">
+        Dán đối tượng <code class="text-amber-300">firebaseConfig</code> (JSON) từ Firebase Console để test ngay trên trình duyệt, hoặc dán trực tiếp vào file <code class="text-emerald-300">js/firebase-config.js</code> trước khi đẩy lên GitHub Pages.
+      </p>
+      <textarea id="fbConfigTextarea" rows="7" spellcheck="false"
+                placeholder='{"apiKey":"...","authDomain":"...","projectId":"...","appId":"..."}'
+                class="w-full p-3 rounded-xl bg-slate-950 border border-white/15 font-mono text-[11px] text-emerald-200 focus:outline-none focus:border-sky-400"></textarea>
+      <div id="fbConfigMsg" class="hidden text-xs text-center font-medium"></div>
+      <div class="flex gap-2">
+        <button id="btnSaveFbConfig" type="button"
+                class="flex-1 py-2.5 rounded-xl bg-sky-500 text-slate-950 font-extrabold text-xs active:scale-95 transition">
+          Lưu & Tải lại
+        </button>
+        <button id="btnResetFbConfig" type="button"
+                class="px-3 py-2.5 rounded-xl bg-slate-800 border border-white/10 text-xs font-semibold text-slate-300 active:scale-95 transition">
+          Xóa lưu tạm
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== GAME SCRIPTS (Zero-Build Order) ==================== -->
+  <script src="js/config.js"></script>
+  <script src="js/firebase-config.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/physics.js"></script>
+  <script src="js/rules.js"></script>
+  <script src="js/renderer.js"></script>
+  <script src="js/network.js"></script>
+  <script src="js/firebase-online.js"></script>
+  <script src="js/controls.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,6 @@
+.DS_Store
+Thumbs.db
+*.log
+.firebase/
+firebase-debug.log
+firestore-debug.log
