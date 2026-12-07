@@ -15,14 +15,14 @@
 
   const NineBall = (global.NineBall = global.NineBall || {});
 
-  // Thay thế các giá trị bên dưới bằng firebaseConfig của dự án Firebase của bạn:
+  // Cấu hình dự án Firebase (Nine Ball Pool Pro — nine-ball-pool-laomu90)
   const DEFAULT_FIREBASE_CONFIG = {
-    apiKey: 'YOUR_FIREBASE_API_KEY',
-    authDomain: 'YOUR_PROJECT_ID.firebaseapp.com',
-    projectId: 'YOUR_PROJECT_ID',
-    storageBucket: 'YOUR_PROJECT_ID.firebasestorage.app',
-    messagingSenderId: 'YOUR_MESSAGING_SENDER_ID',
-    appId: 'YOUR_FIREBASE_APP_ID',
+    apiKey: 'AIzaSyA8TChcrvkuyHJfq96SrQw3Pgl2b6WCcAQ',
+    authDomain: 'nine-ball-pool-laomu90.firebaseapp.com',
+    projectId: 'nine-ball-pool-laomu90',
+    storageBucket: 'nine-ball-pool-laomu90.firebasestorage.app',
+    messagingSenderId: '39476884899',
+    appId: '1:39476884899:web:9dbbfa5eec6fd88c1c1616',
   };
 
   const STORAGE_KEY = 'nineball_firebase_config_v1';

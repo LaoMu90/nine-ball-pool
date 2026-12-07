@@ -1,5 +1,20 @@
 {
+  "auth": {
+    "providers": {
+      "googleSignIn": {
+        "oAuthBrandDisplayName": "Nine Ball Pool Pro",
+        "supportEmail": "hoangskytn@gmail.com",
+        "authorizedRedirectUris": [
+          "https://nine-ball-pool-laomu90.firebaseapp.com/__/auth/handler",
+          "https://laomu90.github.io/nine-ball-pool/",
+          "http://localhost"
+        ]
+      }
+    }
+  },
   "firestore": {
+    "database": "(default)",
+    "location": "asia-southeast1",
     "rules": "firestore.rules",
     "indexes": "firestore.indexes.json"
   }
