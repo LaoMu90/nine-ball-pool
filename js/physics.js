@@ -25,7 +25,8 @@
       }
 
       this.world = null;
-      this.balls = new Map(); // id (0..9) -> ball state wrapper
+      this.balls = new Map(); // id (0..15) -> ball state wrapper
+      this.activeBallCount = 9; // 9 for 9-Ball mode, 15 for 15-Ball Card mode
       this.cushions = [];     // array of { id, verts: [{x,y},...], innerSegment: [p1, p2], normal }
       this.pocketAnims = [];  // active falling-ball animations
       this.shotTelemetry = this._createEmptyTelemetry();
@@ -190,7 +191,7 @@
       const pl = this.pl;
       const { BALL_RADIUS: R, PHYSICS: P } = this.cfg;
 
-      for (let id = 0; id <= 9; id++) {
+      for (let id = 0; id <= 15; id++) {
         const body = this.world.createDynamicBody({
           position: pl.Vec2(0, 0),
           bullet: true, // Continuous Collision Detection prevents tunneling on hard breaks
@@ -215,12 +216,32 @@
           y: 0,
           vx: 0,
           vy: 0,
-          pocketed: false,
+          pocketed: id > 9,
           // Visual 3D rolling state (purely cosmetic, smooth 2D projection)
           rollX: 0,
           rollY: 0,
           spinAngle: 0,
         });
+
+        if (id > 9) {
+          body.setPosition(pl.Vec2(-60 - id * 2, -60));
+          body.setActive(false);
+        }
+      }
+    }
+
+    _parkUnusedBalls(fromId, toId) {
+      const pl = this.pl;
+      for (let id = fromId; id <= toId; id++) {
+        const b = this.balls.get(id);
+        if (!b) continue;
+        b.pocketed = true;
+        b.vx = 0;
+        b.vy = 0;
+        b.body.setLinearVelocity(pl.Vec2(0, 0));
+        b.body.setAngularVelocity(0);
+        b.body.setPosition(pl.Vec2(-60 - id * 2, -60));
+        b.body.setActive(false);
       }
     }
 
@@ -305,10 +326,12 @@
      */
     setupDiamondRack() {
       const { BALL_RADIUS: R, FOOT_SPOT, HEAD_SPOT } = this.cfg;
+      this.activeBallCount = 9;
       this.pocketAnims = [];
       this.shotTelemetry = this._createEmptyTelemetry();
       this.cueSpin = this._createEmptySpin();
       this.isMoving = false;
+      this._parkUnusedBalls(10, 15);
 
       // Shuffle balls 2..8
       const others = [2, 3, 4, 5, 6, 7, 8];
@@ -340,6 +363,45 @@
       }
 
       // Cue ball at head spot
+      this.placeBall(0, HEAD_SPOT.x, HEAD_SPOT.y, false);
+    }
+
+    /**
+     * Rack all 16 balls in standard 15-Ball 5-row triangle formation (for 2-6 player Card Pool):
+     *   - Row 0..4 (1+2+3+4+5 = 15 object balls) starting at Foot Spot
+     *   - Ball 8 centered in Row 2, remaining 14 balls shuffled cleanly
+     *   - Cue ball at Head Spot
+     */
+    setupTriangleRack15() {
+      const { BALL_RADIUS: R, FOOT_SPOT, HEAD_SPOT } = this.cfg;
+      this.activeBallCount = 15;
+      this.pocketAnims = [];
+      this.shotTelemetry = this._createEmptyTelemetry();
+      this.cueSpin = this._createEmptySpin();
+      this.isMoving = false;
+
+      const others = [1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15];
+      for (let i = others.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [others[i], others[j]] = [others[j], others[i]];
+      }
+
+      const gap = 0.008;
+      const d = 2 * R + gap;
+      const rowDy = -Math.sqrt(3) * (R + gap * 0.5);
+
+      let idx = 0;
+      for (let row = 0; row < 5; row++) {
+        const count = row + 1;
+        const y = FOOT_SPOT.y + row * rowDy;
+        const startX = FOOT_SPOT.x - ((count - 1) * d) / 2;
+        for (let col = 0; col < count; col++) {
+          const x = startX + col * d;
+          const ballId = row === 2 && col === 1 ? 8 : others[idx++];
+          this.placeBall(ballId, x, y, false);
+        }
+      }
+
       this.placeBall(0, HEAD_SPOT.x, HEAD_SPOT.y, false);
     }
 
@@ -784,10 +846,10 @@
       return events;
     }
 
-    /** Return compact serializable array of all 10 balls for network sync or rendering */
+    /** Return compact serializable array of all active balls (10 for 9-ball, 16 for 15-ball) */
     getBallsSnapshot() {
       const out = [];
-      for (let id = 0; id <= 9; id++) {
+      for (let id = 0; id <= this.activeBallCount; id++) {
         const b = this.balls.get(id);
         out.push({
           id: b.id,
@@ -806,6 +868,12 @@
     /** Apply authoritative snapshot on Client (for smooth rendering without running local Box2D) */
     applyBallsSnapshot(snapshot) {
       if (!Array.isArray(snapshot)) return;
+      if (snapshot.length === 10 || snapshot.length === 16) {
+        this.activeBallCount = snapshot.length - 1;
+        if (this.activeBallCount === 9) {
+          this._parkUnusedBalls(10, 15);
+        }
+      }
       for (const s of snapshot) {
         const b = this.balls.get(s.id);
         if (!b) continue;
@@ -848,6 +916,13 @@
       const pl = this.pl;
       this.isMoving = false;
       this.cueSpin = this._createEmptySpin();
+
+      if (snapshot.length === 10 || snapshot.length === 16) {
+        this.activeBallCount = snapshot.length - 1;
+        if (this.activeBallCount === 9) {
+          this._parkUnusedBalls(10, 15);
+        }
+      }
 
       for (const s of snapshot) {
         const b = this.balls.get(s.id);
@@ -1019,7 +1094,7 @@
           cueStart: { x: cx, y: cy },
           ghost: { x: gx, y: gy },
           targetBallId: hitBall.id,
-          isLegalTarget: hitBall.id === lowestBallId,
+          isLegalTarget: lowestBallId === null || hitBall.id === lowestBallId,
           targetLine: {
             x1: hitBall.x,
             y1: hitBall.y,

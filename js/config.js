@@ -36,18 +36,37 @@
     { id: 'BR', x:  HALF_W + 0.14, y:  HALF_H + 0.14, r: CORNER_POCKET_RADIUS, type: 'corner' },
   ];
 
-  // Official WPA 9-Ball colors (0 = cue ball, 1-8 = solids, 9 = yellow stripe)
+  // Official WPA Pool ball colors (0 = cue ball, 1-8 = solids, 9-15 = stripes)
   const BALL_SPECS = {
-    0: { num: 0, color: '#F8FAFC', accent: '#E2E8F0', stripe: false, label: 'Bi cái' },
-    1: { num: 1, color: '#FACC15', accent: '#CA8A04', stripe: false, label: 'Bi 1' },
-    2: { num: 2, color: '#2563EB', accent: '#1D4ED8', stripe: false, label: 'Bi 2' },
-    3: { num: 3, color: '#DC2626', accent: '#991B1B', stripe: false, label: 'Bi 3' },
-    4: { num: 4, color: '#7C3AED', accent: '#5B21B6', stripe: false, label: 'Bi 4' },
-    5: { num: 5, color: '#F97316', accent: '#C2410C', stripe: false, label: 'Bi 5' },
-    6: { num: 6, color: '#16A34A', accent: '#15803D', stripe: false, label: 'Bi 6' },
-    7: { num: 7, color: '#881337', accent: '#4C0519', stripe: false, label: 'Bi 7' },
-    8: { num: 8, color: '#18181B', accent: '#09090B', stripe: false, label: 'Bi 8' },
-    9: { num: 9, color: '#FACC15', accent: '#CA8A04', stripe: true,  label: 'Bi 9' },
+    0:  { num: 0,  color: '#F8FAFC', accent: '#E2E8F0', stripe: false, label: 'Bi cái' },
+    1:  { num: 1,  color: '#FACC15', accent: '#CA8A04', stripe: false, label: 'Bi 1' },
+    2:  { num: 2,  color: '#2563EB', accent: '#1D4ED8', stripe: false, label: 'Bi 2' },
+    3:  { num: 3,  color: '#DC2626', accent: '#991B1B', stripe: false, label: 'Bi 3' },
+    4:  { num: 4,  color: '#7C3AED', accent: '#5B21B6', stripe: false, label: 'Bi 4' },
+    5:  { num: 5,  color: '#F97316', accent: '#C2410C', stripe: false, label: 'Bi 5' },
+    6:  { num: 6,  color: '#16A34A', accent: '#15803D', stripe: false, label: 'Bi 6' },
+    7:  { num: 7,  color: '#881337', accent: '#4C0519', stripe: false, label: 'Bi 7' },
+    8:  { num: 8,  color: '#18181B', accent: '#09090B', stripe: false, label: 'Bi 8' },
+    9:  { num: 9,  color: '#FACC15', accent: '#CA8A04', stripe: true,  label: 'Bi 9' },
+    10: { num: 10, color: '#2563EB', accent: '#1D4ED8', stripe: true,  label: 'Bi 10' },
+    11: { num: 11, color: '#DC2626', accent: '#991B1B', stripe: true,  label: 'Bi 11' },
+    12: { num: 12, color: '#7C3AED', accent: '#5B21B6', stripe: true,  label: 'Bi 12' },
+    13: { num: 13, color: '#F97316', accent: '#C2410C', stripe: true,  label: 'Bi 13' },
+    14: { num: 14, color: '#16A34A', accent: '#15803D', stripe: true,  label: 'Bi 14' },
+    15: { num: 15, color: '#881337', accent: '#4C0519', stripe: true,  label: 'Bi 15' },
+  };
+
+  // Standard 52-card deck mappings for 15-Ball Card Pool (A=1, 2..10, J=11, Q=12, K=13)
+  const CARD_SUITS = [
+    { symbol: '♠', name: 'Bích', red: false },
+    { symbol: '♥', name: 'Cơ',   red: true  },
+    { symbol: '♦', name: 'Rô',   red: true  },
+    { symbol: '♣', name: 'Tép',  red: false },
+  ];
+
+  const CARD_RANKS = {
+    1: 'A', 2: '2', 3: '3', 4: '4', 5: '5', 6: '6', 7: '7',
+    8: '8', 9: '9', 10: '10', 11: 'J', 12: 'Q', 13: 'K',
   };
 
   NineBall.CONFIG = {
@@ -66,6 +85,8 @@
     HEAD_SPOT: { x: 0, y:  HALF_H * 0.5 }, // (0, +6.35)
     HEAD_STRING_Y: HALF_H * 0.5,           // y >= +6.35 is kitchen
     BALL_SPECS,
+    CARD_SUITS,
+    CARD_RANKS,
 
     // Box2D / Physics tuning (60fps render, 4 sub-steps = 240Hz physics)
     PHYSICS: {

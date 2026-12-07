@@ -5,7 +5,8 @@ rules_version = '2';
 // ===============================================================
 //
 // This security rules file assumes the following data structures for
-// the 9-Ball Pool Online Web Game (Firebase Auth Google Sign-In + Cloud Firestore):
+// the 9-Ball & 15-Ball Card Pool Online Web Game
+// (Firebase Auth Google Sign-In + Cloud Firestore):
 //
 // Collection: users
 // Document ID: {uid} (Firebase Auth UID)
@@ -25,19 +26,40 @@ rules_version = '2';
 //   - code: string (required, immutable, must equal {roomCode})
 //   - isPublic: bool (required)
 //   - aimAssist: bool (optional, immutable after create)
+//   - gameType: string (optional, immutable after create, enum: '9ball' | 'card15')
+//   - maxPlayers: int (optional, immutable after create, 2..6)
 //   - status: string (required, enum: 'waiting' | 'playing' | 'finished' | 'closed')
 //   - hostUid: string (required, immutable, 1..128 chars, must equal creator's auth.uid)
 //   - hostName: string (required, immutable after create, 1..80 chars)
 //   - hostPhoto: string (required, immutable after create, 0..500 chars, empty or http(s):// URL)
-//   - guestUid: string | null (required, null on create, immutable once joined, != hostUid)
-//   - guestName: string | null (required, null on create, immutable once joined, 1..80 chars)
-//   - guestPhoto: string | null (required, null on create, immutable once joined, 0..500 chars)
+//   - guestUid: string | null (required, null on create, immutable once set, != hostUid)
+//   - guestName: string | null (required, null on create, immutable once set, 1..80 chars)
+//   - guestPhoto: string | null (required, null on create, immutable once set, 0..500 chars)
+//   - players: list<map> (optional, size 1..maxPlayers; append-only on join;
+//       each entry: { slot: int 1..6, uid: string 1..128, name: string 1..80, photo: string|null })
+//   - playerUids: list<string> (optional, size 1..maxPlayers; append-only on join; index 0 == hostUid)
 //   - createdAt: timestamp (required, immutable after create)
 //   - updatedAt: timestamp (required)
-//   - aim: map | null (optional/nullable; { by: 1|2, angle, power, spinX, spinY, ts })
-//   - guestAction: map | null (optional/nullable; { seq, type: 'PLACE_CUE'|'SHOOT'|'REMATCH', x?, y?, angle?, power?, spinX?, spinY?, ts })
-//   - activeShot: map | null (optional/nullable; { seq, shooter: 1|2, angle, power, spinX, spinY, cuePos: { x, y }, ts })
-//   - boardState: map | null (optional/nullable; { stateSeq, settledShotSeq, balls: list[10], rules: map, scores: { '1', '2' } })
+//   - aim: map | null (optional/nullable; { by: 1..6, angle, power, spinX, spinY, ts })
+//   - guestAction: map | null (optional/nullable;
+//       { seq, fromSlot?, fromUid?, type: 'PLACE_CUE'|'SHOOT'|'REMATCH', x?, y?, angle?, power?, spinX?, spinY?, ts })
+//   - activeShot: map | null (optional/nullable;
+//       { seq, shooter: 1..6, angle, power, spinX, spinY, cuePos: { x, y }, ts })
+//   - boardState: map | null (optional/nullable;
+//       { stateSeq, settledShotSeq, balls: list[10|16], rules?: map, scores?: map, cardState?: map })
+//
+// Subcollection: rooms/{roomCode}/secrets
+// Document ID: {targetUid} (Firebase Auth UID of the card's sole reader)
+// STRICT PRIVATE DATA: Only {targetUid} may `get` their own secret card; `list` is always denied.
+// Only the parent room's host may create/update/delete secret cards.
+// Fields:
+//   - uid: string (required, immutable, must equal {targetUid})
+//   - slot: int (required, 1..6)
+//   - rank: string (required, 1..4 chars)
+//   - suit: string (required, 1..4 chars)
+//   - value: int (required, 1..13)
+//   - roundSeq: int (required, >= 1)
+//   - updatedAt: timestamp (required)
 //
 // ===============================================================
 
@@ -145,11 +167,43 @@ service cloud.firestore {
     // (Engineered to stay well under Firestore's 1,000-expression cap)
     // ===============================================================
 
+    function isValidPlayerEntry(p) {
+      return p is map &&
+        p.size() == 4 &&
+        p.keys().hasOnly(['slot', 'uid', 'name', 'photo']) &&
+        p.slot is int && p.slot >= 1 && p.slot <= 6 &&
+        p.uid is string && p.uid.size() >= 1 && p.uid.size() <= 128 &&
+        p.name is string && p.name.size() >= 1 && p.name.size() <= 80 &&
+        (p.photo == null || isValidPhotoUrl(p.photo));
+    }
+
+    // Validates the newly added tail entry; append-only concat check in isGuestJoiningRoom
+    // guarantees all prior entries remain identical to previously validated state.
+    function isValidPlayersList(players, data) {
+      let maxP = ('maxPlayers' in data) ? data.maxPlayers : 2;
+      return players is list &&
+        players.size() >= 1 &&
+        players.size() <= maxP &&
+        isValidPlayerEntry(players[players.size() - 1]) &&
+        (!('playerUids' in data) || data.playerUids.size() == players.size());
+    }
+
+    function isValidPlayerUidsList(uids, data) {
+      let maxP = ('maxPlayers' in data) ? data.maxPlayers : 2;
+      return uids is list &&
+        uids.size() >= 1 &&
+        uids.size() <= maxP &&
+        uids[0] == data.hostUid &&
+        uids[uids.size() - 1] is string &&
+        uids[uids.size() - 1].size() >= 1 &&
+        uids[uids.size() - 1].size() <= 128;
+    }
+
     function isValidAim(aim) {
       return aim is map &&
         aim.size() == 6 &&
         aim.keys().hasOnly(['by', 'angle', 'power', 'spinX', 'spinY', 'ts']) &&
-        aim.by in [1, 2] &&
+        aim.by is int && aim.by >= 1 && aim.by <= 6 &&
         aim.angle is number &&
         aim.power is number && aim.power >= 0 && aim.power <= 1.05 &&
         aim.spinX is number &&
@@ -160,9 +214,11 @@ service cloud.firestore {
     function isValidGuestAction(action) {
       return action is map &&
         action.keys().hasOnly([
-          'seq', 'type', 'x', 'y', 'angle', 'power', 'spinX', 'spinY', 'ts'
+          'seq', 'fromSlot', 'fromUid', 'type', 'x', 'y', 'angle', 'power', 'spinX', 'spinY', 'ts'
         ]) &&
         action.seq is number && action.seq >= 0 &&
+        (!('fromSlot' in action) || (action.fromSlot is int && action.fromSlot >= 2 && action.fromSlot <= 6)) &&
+        (!('fromUid' in action) || (action.fromUid is string && action.fromUid == request.auth.uid)) &&
         action.type in ['PLACE_CUE', 'SHOOT', 'REMATCH'] &&
         action.ts is number &&
         (!('x' in action) || action.x is number) &&
@@ -180,7 +236,7 @@ service cloud.firestore {
           'seq', 'shooter', 'angle', 'power', 'spinX', 'spinY', 'cuePos', 'ts'
         ]) &&
         shot.seq is number && shot.seq >= 0 &&
-        shot.shooter in [1, 2] &&
+        shot.shooter is int && shot.shooter >= 1 && shot.shooter <= 6 &&
         shot.angle is number &&
         shot.power is number && shot.power >= 0 && shot.power <= 1.05 &&
         shot.spinX is number &&
@@ -190,12 +246,11 @@ service cloud.firestore {
         shot.ts is number;
     }
 
-    // Concise 10-ball list check (avoids unrolling 10x heavy validators over CEL's 1,000-expr limit)
+    // Concise ball list check for both 9-Ball (10 balls) and 15-Ball Card Mode (16 balls)
     function isValidBallsList(balls) {
       return balls is list &&
-        balls.size() == 10 &&
-        balls[0] is map && balls[0].id == 0 &&
-        balls[9] is map && balls[9].id == 9;
+        (balls.size() == 10 || balls.size() == 16) &&
+        balls[0] is map && balls[0].id == 0;
     }
 
     function isValidRuleEvent(ev) {
@@ -221,28 +276,48 @@ service cloud.firestore {
           'lastEvent',
           'shotCount'
         ]) &&
-        rules.currentPlayer in [1, 2] &&
+        rules.currentPlayer is int && rules.currentPlayer >= 1 && rules.currentPlayer <= 6 &&
         rules.isBreakShot is bool &&
         rules.phase in ['BREAK_PLACE', 'AIM', 'BALL_IN_HAND', 'SHOOTING', 'GAME_OVER'] &&
-        rules.consecutiveFouls is map && rules.consecutiveFouls.size() == 2 &&
-        rules.consecutiveFouls['1'] is number && rules.consecutiveFouls['2'] is number &&
-        (rules.winner == null || rules.winner in [1, 2]) &&
+        rules.consecutiveFouls is map &&
+        rules.consecutiveFouls.size() >= 1 && rules.consecutiveFouls.size() <= 6 &&
+        rules.consecutiveFouls.keys().hasOnly(['1', '2', '3', '4', '5', '6']) &&
+        (!('1' in rules.consecutiveFouls) || rules.consecutiveFouls['1'] is number) &&
+        (!('2' in rules.consecutiveFouls) || rules.consecutiveFouls['2'] is number) &&
+        (!('3' in rules.consecutiveFouls) || rules.consecutiveFouls['3'] is number) &&
+        (!('4' in rules.consecutiveFouls) || rules.consecutiveFouls['4'] is number) &&
+        (!('5' in rules.consecutiveFouls) || rules.consecutiveFouls['5'] is number) &&
+        (!('6' in rules.consecutiveFouls) || rules.consecutiveFouls['6'] is number) &&
+        (rules.winner == null || (rules.winner is int && rules.winner >= 1 && rules.winner <= 6)) &&
         rules.winReason is string && rules.winReason.size() <= 200 &&
         (!('lowestBall' in rules) || rules.lowestBall == null || rules.lowestBall is number) &&
         (!('lastEvent' in rules) || rules.lastEvent == null || isValidRuleEvent(rules.lastEvent)) &&
         (!('shotCount' in rules) || rules.shotCount is number);
     }
 
+    function isValidScoresMap(scores) {
+      return scores is map &&
+        scores.size() >= 1 && scores.size() <= 6 &&
+        scores.keys().hasOnly(['1', '2', '3', '4', '5', '6']) &&
+        (!('1' in scores) || scores['1'] is number) &&
+        (!('2' in scores) || scores['2'] is number) &&
+        (!('3' in scores) || scores['3'] is number) &&
+        (!('4' in scores) || scores['4'] is number) &&
+        (!('5' in scores) || scores['5'] is number) &&
+        (!('6' in scores) || scores['6'] is number);
+    }
+
     function isValidBoardState(bs) {
+      let hasCardState = ('cardState' in bs) && bs.cardState != null;
       return bs is map &&
-        bs.size() == 5 &&
-        bs.keys().hasOnly(['stateSeq', 'settledShotSeq', 'balls', 'rules', 'scores']) &&
+        bs.keys().hasOnly(['stateSeq', 'settledShotSeq', 'balls', 'rules', 'scores', 'cardState']) &&
         bs.stateSeq is number && bs.stateSeq >= 0 &&
         bs.settledShotSeq is number && bs.settledShotSeq >= 0 &&
         isValidBallsList(bs.balls) &&
-        isValidRulesSnapshot(bs.rules) &&
-        bs.scores is map && bs.scores.size() == 2 &&
-        bs.scores['1'] is number && bs.scores['2'] is number;
+        (hasCardState || (('rules' in bs && bs.rules != null) && ('scores' in bs && bs.scores != null))) &&
+        (!('rules' in bs) || bs.rules == null || isValidRulesSnapshot(bs.rules)) &&
+        (!('scores' in bs) || bs.scores == null || isValidScoresMap(bs.scores)) &&
+        (!hasCardState || (bs.cardState is map && bs.cardState.size() <= 30));
     }
 
     function isValidGuestSlot(data) {
@@ -262,9 +337,16 @@ service cloud.firestore {
       );
     }
 
+    function hasAtLeastTwoPlayers(data) {
+      return data.guestUid != null ||
+        ('playerUids' in data && data.playerUids is list && data.playerUids.size() >= 2);
+    }
+
     function isValidStatusGuestConsistency(data) {
-      return (data.status == 'waiting' && data.guestUid == null) ||
-        (data.status in ['playing', 'finished'] && data.guestUid != null) ||
+      let allowWaitingGuests = ('maxPlayers' in data && data.maxPlayers > 2) ||
+        ('gameType' in data && data.gameType == 'card15');
+      return (data.status == 'waiting' && (data.guestUid == null || allowWaitingGuests)) ||
+        (data.status in ['playing', 'finished'] && hasAtLeastTwoPlayers(data)) ||
         data.status == 'closed';
     }
 
@@ -277,6 +359,8 @@ service cloud.firestore {
           'code',
           'isPublic',
           'aimAssist',
+          'gameType',
+          'maxPlayers',
           'status',
           'hostUid',
           'hostName',
@@ -284,6 +368,8 @@ service cloud.firestore {
           'guestUid',
           'guestName',
           'guestPhoto',
+          'players',
+          'playerUids',
           'createdAt',
           'updatedAt',
           'aim',
@@ -294,6 +380,8 @@ service cloud.firestore {
         data.code == roomCode &&
         data.isPublic is bool &&
         (!('aimAssist' in data) || data.aimAssist is bool) &&
+        (!('gameType' in data) || data.gameType in ['9ball', 'card15']) &&
+        (!('maxPlayers' in data) || (data.maxPlayers is int && data.maxPlayers >= 2 && data.maxPlayers <= 6)) &&
         data.status in ['waiting', 'playing', 'finished', 'closed'] &&
         data.hostUid is string && data.hostUid.size() >= 1 && data.hostUid.size() <= 128 &&
         data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 80 &&
@@ -302,6 +390,8 @@ service cloud.firestore {
         isValidStatusGuestConsistency(data) &&
         isValidTimestamp(data.createdAt) &&
         isValidTimestamp(data.updatedAt) &&
+        (!('players' in data) || !changed.hasAny(['players']) || isValidPlayersList(data.players, data)) &&
+        (!('playerUids' in data) || !changed.hasAny(['playerUids']) || isValidPlayerUidsList(data.playerUids, data)) &&
         (!('aim' in data) || data.aim == null || !changed.hasAny(['aim']) || isValidAim(data.aim)) &&
         (!('guestAction' in data) || data.guestAction == null || !changed.hasAny(['guestAction']) || isValidGuestAction(data.guestAction)) &&
         (!('activeShot' in data) || data.activeShot == null || !changed.hasAny(['activeShot']) || isValidActiveShot(data.activeShot)) &&
@@ -309,58 +399,163 @@ service cloud.firestore {
     }
 
     // ===============================================================
+    // Domain Validators — Private Secret Cards (Used in BOTH create and update)
+    // ===============================================================
+
+    function isValidSecretCard(data, targetUid) {
+      return data.size() == 7 &&
+        hasOnlyAllowedFields([
+          'uid',
+          'slot',
+          'rank',
+          'suit',
+          'value',
+          'roundSeq',
+          'updatedAt'
+        ]) &&
+        data.uid is string && data.uid == targetUid &&
+        data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        data.slot is int && data.slot >= 1 && data.slot <= 6 &&
+        data.rank is string && data.rank.size() >= 1 && data.rank.size() <= 4 &&
+        data.suit is string && data.suit.size() >= 1 && data.suit.size() <= 4 &&
+        data.value is int && data.value >= 1 && data.value <= 13 &&
+        data.roundSeq is int && data.roundSeq >= 1 &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isRoomParticipantForSecret(room, targetUid) {
+      return room.hostUid == request.auth.uid &&
+        (
+          targetUid == room.hostUid ||
+          targetUid == room.guestUid ||
+          ('playerUids' in room && targetUid in room.playerUids)
+        );
+    }
+
+    function isRoomHostForSecretWrite(roomCode, targetUid) {
+      return isValidRoomCode(roomCode) &&
+        exists(/databases/$(database)/documents/rooms/$(roomCode)) &&
+        isRoomParticipantForSecret(
+          get(/databases/$(database)/documents/rooms/$(roomCode)).data,
+          targetUid
+        );
+    }
+
+    function isRoomHost(roomCode) {
+      return isValidRoomCode(roomCode) &&
+        exists(/databases/$(database)/documents/rooms/$(roomCode)) &&
+        get(/databases/$(database)/documents/rooms/$(roomCode)).data.hostUid == request.auth.uid;
+    }
+
+    // ===============================================================
     // Room Update Role Helpers
     // ===============================================================
 
-    // (a) Guest joining an open waiting room
-    function isGuestJoiningRoom(changed) {
-      return resource.data.status == 'waiting' &&
-        resource.data.guestUid == null &&
-        request.auth.uid != resource.data.hostUid &&
-        changed.hasOnly(['guestUid', 'guestName', 'guestPhoto', 'status', 'updatedAt']) &&
-        request.resource.data.guestUid == request.auth.uid &&
-        request.resource.data.status == 'playing';
+    // (a) Guest joining a legacy 2-player waiting room
+    function isLegacyGuestJoining(changed, data) {
+      let isCard15 = ('gameType' in resource.data) && resource.data.gameType == 'card15';
+      return resource.data.guestUid == null &&
+        changed.hasOnly(['guestUid', 'guestName', 'guestPhoto', 'players', 'playerUids', 'status', 'updatedAt']) &&
+        data.guestUid == request.auth.uid &&
+        (data.status == 'playing' || (isCard15 && data.status == 'waiting')) &&
+        (!changed.hasAny(['playerUids']) || (
+          ('playerUids' in resource.data && data.playerUids == resource.data.playerUids.concat([request.auth.uid])) ||
+          (!('playerUids' in resource.data) && data.playerUids == [resource.data.hostUid, request.auth.uid])
+        )) &&
+        (!changed.hasAny(['players']) || (
+          ('players' in resource.data &&
+            resource.data.players is list &&
+            data.players is list &&
+            data.players.size() == resource.data.players.size() + 1 &&
+            data.players == resource.data.players.concat([data.players[resource.data.players.size()]]) &&
+            data.players[resource.data.players.size()] is map &&
+            data.players[resource.data.players.size()].uid == request.auth.uid &&
+            data.players[resource.data.players.size()].slot == resource.data.players.size() + 1) ||
+          (!('players' in resource.data) &&
+            data.players is list &&
+            data.players.size() == 2 &&
+            isValidPlayerEntry(data.players[0]) &&
+            data.players[0].uid == resource.data.hostUid &&
+            data.players[0].slot == 1 &&
+            data.players[1] is map &&
+            data.players[1].uid == request.auth.uid &&
+            data.players[1].slot == 2)
+        ));
     }
 
-    // Valid status transitions for Host
+    // (a2) Guest joining a multi-player (3..6) waiting room
+    function isMultiPlayerGuestJoining(changed, data) {
+      return 'playerUids' in resource.data &&
+        resource.data.playerUids is list &&
+        resource.data.playerUids.size() < resource.data.maxPlayers &&
+        changed.hasOnly(['players', 'playerUids', 'guestUid', 'guestName', 'guestPhoto', 'status', 'updatedAt']) &&
+        data.playerUids == resource.data.playerUids.concat([request.auth.uid]) &&
+        (
+          ('players' in resource.data &&
+            resource.data.players is list &&
+            data.players is list &&
+            data.players.size() == resource.data.players.size() + 1 &&
+            data.players == resource.data.players.concat([data.players[resource.data.players.size()]]) &&
+            data.players[resource.data.players.size()] is map &&
+            data.players[resource.data.players.size()].uid == request.auth.uid &&
+            data.players[resource.data.players.size()].slot == resource.data.players.size() + 1) ||
+          (!('players' in resource.data) && !changed.hasAny(['players']))
+        ) &&
+        (!changed.hasAny(['guestUid', 'guestName', 'guestPhoto']) ||
+          (resource.data.guestUid == null && data.guestUid == request.auth.uid)) &&
+        (data.status == 'waiting' ||
+          (data.status == 'playing' && data.playerUids.size() == resource.data.maxPlayers));
+    }
+
+    // Combined guest join dispatcher
+    function isGuestJoiningRoom(changed, data) {
+      let isMulti = ('maxPlayers' in resource.data) && resource.data.maxPlayers > 2;
+      return resource.data.status == 'waiting' &&
+        request.auth.uid != resource.data.hostUid &&
+        (!('playerUids' in resource.data) || !(request.auth.uid in resource.data.playerUids)) &&
+        (isMulti ? isMultiPlayerGuestJoining(changed, data) : isLegacyGuestJoining(changed, data));
+    }
+
+    // Valid status transitions for Host (waiting -> playing additionally requires >=2 players via isValidRoom)
     function isValidHostStatusTransition(prevStatus, nextStatus) {
-      return (prevStatus == 'waiting' && nextStatus in ['waiting', 'closed']) ||
+      return (prevStatus == 'waiting' && nextStatus in ['waiting', 'playing', 'closed']) ||
         (prevStatus == 'playing' && nextStatus in ['playing', 'finished', 'closed']) ||
         (prevStatus == 'finished' && nextStatus in ['finished', 'playing', 'closed']);
     }
 
     // (b) Host updating the room
-    function isHostUpdatingRoom(changed) {
+    function isHostUpdatingRoom(changed, data) {
       return request.auth.uid == resource.data.hostUid &&
         changed.hasOnly(['status', 'aim', 'activeShot', 'boardState', 'updatedAt', 'isPublic']) &&
-        isValidHostStatusTransition(resource.data.status, request.resource.data.status) &&
-        (!changed.hasAny(['aim']) ||
-          request.resource.data.aim == null ||
-          request.resource.data.aim.by == 1);
+        isValidHostStatusTransition(resource.data.status, data.status) &&
+        (!changed.hasAny(['aim']) || data.aim == null || data.aim.by == 1);
     }
 
-    // (c) Joined Guest updating the room
-    function isGuestUpdatingRoom(changed) {
-      return resource.data.guestUid != null &&
-        request.auth.uid == resource.data.guestUid &&
+    // (c) Joined Non-Host Player updating the room
+    function isJoinedPlayerUpdatingRoom(changed, data) {
+      let isJoinedNonHost = resource.data.guestUid == request.auth.uid ||
+        ('playerUids' in resource.data &&
+          request.auth.uid in resource.data.playerUids &&
+          request.auth.uid != resource.data.hostUid);
+      return isJoinedNonHost &&
         resource.data.status in ['playing', 'finished'] &&
         changed.hasOnly(['aim', 'guestAction', 'status', 'updatedAt']) &&
-        (!changed.hasAny(['aim']) ||
-          request.resource.data.aim == null ||
-          request.resource.data.aim.by == 2) &&
-        (!changed.hasAny(['status']) ||
-          request.resource.data.status == 'closed');
+        (!changed.hasAny(['aim']) || data.aim == null || data.aim.by in [2, 3, 4, 5, 6]) &&
+        (!changed.hasAny(['status']) || data.status == 'closed');
     }
 
     // Compute diff once per room update, enforce immutable fields, role scopes, and full domain validation
     function isValidRoomUpdate(roomCode) {
       let data = request.resource.data;
       let changed = data.diff(resource.data).affectedKeys();
-      return !changed.hasAny(['code', 'hostUid', 'hostName', 'hostPhoto', 'createdAt', 'aimAssist']) &&
+      return !changed.hasAny([
+          'code', 'hostUid', 'hostName', 'hostPhoto', 'createdAt',
+          'aimAssist', 'gameType', 'maxPlayers'
+        ]) &&
         (
-          isGuestJoiningRoom(changed) ||
-          isHostUpdatingRoom(changed) ||
-          isGuestUpdatingRoom(changed)
+          isGuestJoiningRoom(changed, data) ||
+          isHostUpdatingRoom(changed, data) ||
+          isJoinedPlayerUpdatingRoom(changed, data)
         ) &&
         isValidRoom(data, roomCode, changed);
     }
@@ -390,7 +585,7 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Online 9-Ball Pool game rooms
+    // Online 9-Ball & 15-Ball Card Pool game rooms
     match /rooms/{roomCode} {
       // Any authenticated user can fetch a room directly by code to join
       allow get: if isAuthenticated();
@@ -399,7 +594,8 @@ service cloud.firestore {
       allow list: if isAuthenticated() && (
         (resource.data.isPublic == true && resource.data.status == 'waiting') ||
         resource.data.hostUid == request.auth.uid ||
-        resource.data.guestUid == request.auth.uid
+        resource.data.guestUid == request.auth.uid ||
+        ('playerUids' in resource.data && request.auth.uid in resource.data.playerUids)
       );
 
       // Authenticated user creates a new waiting room as host
@@ -407,6 +603,18 @@ service cloud.firestore {
         request.resource.data.hostUid == request.auth.uid &&
         request.resource.data.guestUid == null &&
         request.resource.data.status == 'waiting' &&
+        (!('players' in request.resource.data) || (
+          request.resource.data.players is list &&
+          request.resource.data.players.size() == 1 &&
+          request.resource.data.players[0] is map &&
+          request.resource.data.players[0].uid == request.auth.uid &&
+          request.resource.data.players[0].slot == 1
+        )) &&
+        (!('playerUids' in request.resource.data) || (
+          request.resource.data.playerUids is list &&
+          request.resource.data.playerUids.size() == 1 &&
+          request.resource.data.playerUids[0] == request.auth.uid
+        )) &&
         (!('aim' in request.resource.data) || request.resource.data.aim == null) &&
         (!('guestAction' in request.resource.data) || request.resource.data.guestAction == null) &&
         (!('activeShot' in request.resource.data) || request.resource.data.activeShot == null) &&
@@ -418,6 +626,28 @@ service cloud.firestore {
       // Only the host can delete their room
       allow delete: if isAuthenticated() &&
         resource.data.hostUid == request.auth.uid;
+
+      // Strictly Private Secret Card Subcollection (15-Ball Card Pool Mode)
+      match /secrets/{targetUid} {
+        // ONLY the card's owner can read their own secret card (not even the host or other players)
+        allow get: if isAuthenticated() && request.auth.uid == targetUid;
+
+        // Never allow listing everyone's secret cards
+        allow list: if false;
+
+        // Only the room's Host may deal/update secret cards for joined participants
+        allow create: if isAuthenticated() &&
+          isRoomHostForSecretWrite(roomCode, targetUid) &&
+          isValidSecretCard(request.resource.data, targetUid);
+
+        allow update: if isAuthenticated() &&
+          isRoomHostForSecretWrite(roomCode, targetUid) &&
+          areImmutableFieldsUnchanged(['uid']) &&
+          isValidSecretCard(request.resource.data, targetUid);
+
+        // Only the room's Host may delete secret cards
+        allow delete: if isAuthenticated() && isRoomHost(roomCode);
+      }
     }
 
     // Default deny-all fallback for any other collection or subcollection

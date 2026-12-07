@@ -127,7 +127,7 @@
     <div class="max-w-3xl mx-auto flex flex-col gap-1.5">
       <!-- Row 1: Players + Utility Actions -->
       <div class="flex items-center justify-between gap-2">
-        <!-- Player 1 Card -->
+        <!-- Player 1 Card (9-Ball 2P) -->
         <div id="p1Card" class="flex-1 min-w-0 flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-slate-900/90 border border-emerald-400/50 transition-all">
           <div class="relative w-7 h-7 rounded-full bg-emerald-500/20 border border-emerald-400 flex items-center justify-center text-xs font-extrabold text-emerald-300 shrink-0 overflow-hidden">
             <span>P1</span>
@@ -145,8 +145,18 @@
           </div>
         </div>
 
-        <!-- Center Controls: Connection / Pro Mode / Sound / Rules / Menu -->
+        <!-- Multi-Player Card Strip (15-Ball Card Mode 2-6P) -->
+        <div id="hudCardPlayersWrap" class="hidden flex-1 min-w-0 items-center gap-1.5 overflow-x-auto py-0.5"></div>
+
+        <!-- Center Controls: Secret Card / Connection / Pro Mode / Sound / Rules / Menu -->
         <div class="flex items-center gap-1 shrink-0">
+          <!-- Private Secret Card Button (Card 15-Ball Mode Only) -->
+          <button id="btnSecretCard" type="button" title="Xem lá bài bí mật của bạn"
+                  class="hidden items-center gap-1 px-2 h-8 rounded-lg bg-gradient-to-br from-amber-500/25 to-rose-500/20 border border-amber-300/60 text-xs font-black text-white shadow active:scale-95 transition">
+            <span id="btnSecretCardIcon">🃏</span>
+            <span id="btnSecretCardLabel">Xem bài</span>
+          </button>
+
           <div id="netBadge" class="hidden items-center gap-1 px-2 py-1 rounded-lg bg-emerald-500/15 border border-emerald-400/30 text-[10px] font-semibold text-emerald-300">
             <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
             <span id="netBadgeText">P2P</span>
@@ -159,7 +169,7 @@
                   class="w-8 h-8 rounded-lg bg-slate-800/90 border border-white/10 flex items-center justify-center text-slate-200 active:scale-95 transition">
             <span id="muteIcon">🔊</span>
           </button>
-          <button id="btnRules" title="Luật chơi 9-Ball"
+          <button id="btnRules" title="Luật chơi"
                   class="w-8 h-8 rounded-lg bg-slate-800/90 border border-white/10 flex items-center justify-center text-xs font-bold text-amber-300 active:scale-95 transition">
             ?
           </button>
@@ -169,7 +179,7 @@
           </button>
         </div>
 
-        <!-- Player 2 Card -->
+        <!-- Player 2 Card (9-Ball 2P) -->
         <div id="p2Card" class="flex-1 min-w-0 flex items-center justify-end gap-2 px-2.5 py-1.5 rounded-xl bg-slate-900/70 border border-white/10 transition-all">
           <div class="min-w-0 flex-1 text-right">
             <div class="flex items-center justify-end gap-1.5">
@@ -425,21 +435,45 @@
             <span class="text-lg">→</span>
           </button>
 
-          <!-- Local Pass & Play -->
-          <div class="rounded-2xl bg-slate-950/60 border border-white/10 p-2 space-y-2">
+          <!-- Local Pass & Play (Supports 9-Ball 2P & 15-Ball Card 2-6P) -->
+          <div class="rounded-2xl bg-slate-950/60 border border-white/10 p-2.5 space-y-2">
+            <!-- Game Type Toggle -->
+            <div class="grid grid-cols-2 gap-1.5">
+              <button id="btnLocalType9" type="button"
+                      class="py-1.5 px-2 rounded-lg text-[11px] font-extrabold bg-emerald-500/20 border border-emerald-400 text-emerald-300 transition">
+                🎱 9 Bóng (2P)
+              </button>
+              <button id="btnLocalType15" type="button"
+                      class="py-1.5 px-2 rounded-lg text-[11px] font-bold bg-slate-900 border border-white/10 text-slate-400 transition">
+                🃏 15 Bóng Chia Bài
+              </button>
+            </div>
+
+            <!-- Player Count Selector (shown for 15-Ball Card Mode) -->
+            <div id="localPlayerCountWrap" class="hidden flex items-center justify-between gap-1.5 px-1">
+              <span class="text-[11px] text-slate-300 font-semibold">Số người chơi:</span>
+              <div class="flex items-center gap-1">
+                <button type="button" data-local-count="2" class="local-count-btn w-7 h-7 rounded-lg text-xs font-extrabold bg-slate-800 border border-white/10 text-slate-300">2</button>
+                <button type="button" data-local-count="3" class="local-count-btn w-7 h-7 rounded-lg text-xs font-extrabold bg-slate-800 border border-white/10 text-slate-300">3</button>
+                <button type="button" data-local-count="4" class="local-count-btn w-7 h-7 rounded-lg text-xs font-extrabold bg-amber-500 text-slate-950 border border-amber-300">4</button>
+                <button type="button" data-local-count="5" class="local-count-btn w-7 h-7 rounded-lg text-xs font-extrabold bg-slate-800 border border-white/10 text-slate-300">5</button>
+                <button type="button" data-local-count="6" class="local-count-btn w-7 h-7 rounded-lg text-xs font-extrabold bg-slate-800 border border-white/10 text-slate-300">6</button>
+              </div>
+            </div>
+
             <button id="btnStartLocal"
-                    class="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 text-slate-950 font-extrabold text-sm shadow-lg shadow-emerald-950/40 active:scale-[0.98] transition flex items-center justify-between">
-              <span class="flex items-center gap-3">
-                <span class="text-xl">🎱</span>
+                    class="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 text-slate-950 font-extrabold text-sm shadow-lg shadow-emerald-950/40 active:scale-[0.98] transition flex items-center justify-between">
+              <span class="flex items-center gap-2.5">
+                <span id="btnStartLocalIcon" class="text-lg">🎱</span>
                 <span class="text-left">
-                  <span class="block">Chơi 2 người trên 1 máy</span>
-                  <span class="block text-[11px] font-semibold text-emerald-950/80">Pass & Play — Chơi ngay không cần mạng</span>
+                  <span id="btnStartLocalTitle" class="block">Chơi trên 1 máy (Pass & Play)</span>
+                  <span id="btnStartLocalSub" class="block text-[10px] font-semibold text-emerald-950/80">2 người • Bi-a 9 Bóng chuẩn WPA</span>
                 </span>
               </span>
               <span class="text-lg">→</span>
             </button>
-            <label class="flex items-center justify-between text-[11px] text-slate-300 px-2 py-0.5 cursor-pointer">
-              <span>🎯 Hiện thanh điều hướng hỗ trợ (1 máy)</span>
+            <label class="flex items-center justify-between text-[11px] text-slate-300 px-1.5 py-0.5 cursor-pointer">
+              <span>🎯 Hiện thanh điều hướng hỗ trợ</span>
               <input id="chkLocalAimAssist" type="checkbox" checked class="w-4 h-4 accent-emerald-400 rounded" />
             </label>
           </div>
@@ -480,7 +514,31 @@
 
           <!-- Create Online Room -->
           <div class="p-3 rounded-2xl bg-slate-950/75 border border-white/10 space-y-2.5">
-            <label class="flex items-center justify-between text-xs text-slate-300 cursor-pointer">
+            <!-- Game Type Selector -->
+            <div class="grid grid-cols-2 gap-1.5">
+              <button id="btnOnlineType9" type="button"
+                      class="py-1.5 px-2 rounded-lg text-[11px] font-extrabold bg-sky-500/20 border border-sky-400 text-sky-300 transition">
+                🎱 9 Bóng (2P)
+              </button>
+              <button id="btnOnlineType15" type="button"
+                      class="py-1.5 px-2 rounded-lg text-[11px] font-bold bg-slate-900 border border-white/10 text-slate-400 transition">
+                🃏 15 Bóng Chia Bài
+              </button>
+            </div>
+
+            <!-- Max Players Selector (for Card 15-Ball Online) -->
+            <div id="onlineMaxPlayersWrap" class="hidden flex items-center justify-between gap-1.5 pt-1 border-t border-white/5">
+              <span class="text-xs text-slate-300 font-semibold">Số người tối đa:</span>
+              <div class="flex items-center gap-1">
+                <button type="button" data-online-max="2" class="online-max-btn w-7 h-7 rounded-lg text-xs font-extrabold bg-slate-800 border border-white/10 text-slate-300">2</button>
+                <button type="button" data-online-max="3" class="online-max-btn w-7 h-7 rounded-lg text-xs font-extrabold bg-slate-800 border border-white/10 text-slate-300">3</button>
+                <button type="button" data-online-max="4" class="online-max-btn w-7 h-7 rounded-lg text-xs font-extrabold bg-amber-500 text-slate-950 border border-amber-300">4</button>
+                <button type="button" data-online-max="5" class="online-max-btn w-7 h-7 rounded-lg text-xs font-extrabold bg-slate-800 border border-white/10 text-slate-300">5</button>
+                <button type="button" data-online-max="6" class="online-max-btn w-7 h-7 rounded-lg text-xs font-extrabold bg-slate-800 border border-white/10 text-slate-300">6</button>
+              </div>
+            </div>
+
+            <label class="flex items-center justify-between text-xs text-slate-300 cursor-pointer pt-1 border-t border-white/5">
               <span>Hiển thị phòng công khai trên sảnh</span>
               <input id="chkOnlinePublic" type="checkbox" checked class="w-4 h-4 accent-sky-400 rounded" />
             </label>
@@ -538,16 +596,56 @@
               🎯 Có thanh điều hướng hỗ trợ
             </div>
             <div class="flex justify-center py-1">
-              <div id="onlineQrContainer" class="p-2 bg-white rounded-xl inline-block min-w-[152px] min-h-[152px] flex items-center justify-center"></div>
+              <div id="onlineQrContainer" class="p-2 bg-white rounded-xl inline-block min-w-[144px] min-h-[144px] flex items-center justify-center"></div>
             </div>
+
+            <!-- Live Multi-Player Roster in Waiting Room -->
+            <div id="onlineHostRosterWrap" class="hidden text-left space-y-1.5 pt-2 border-t border-white/10">
+              <div class="flex items-center justify-between text-[11px] font-bold text-slate-300">
+                <span>Người chơi trong phòng</span>
+                <span id="onlineHostRosterCount" class="text-sky-300">1/4</span>
+              </div>
+              <div id="onlineHostRoster" class="flex flex-wrap gap-1.5"></div>
+            </div>
+
             <div id="onlineHostStatus" class="text-xs text-sky-300 font-medium flex items-center justify-center gap-2">
               <span class="w-2 h-2 rounded-full bg-sky-400 animate-ping"></span>
               <span>Đang chờ đối thủ vào phòng...</span>
             </div>
           </div>
+          <button id="btnHostStartOnlineMatch" type="button" disabled
+                  class="hidden w-full py-3.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 disabled:opacity-40 text-slate-950 font-extrabold text-sm shadow-lg active:scale-[0.98] transition">
+            ▶ Bắt đầu trận đấu (cần ≥ 2 người)
+          </button>
           <button id="btnCancelOnlineHost" type="button"
                   class="w-full py-3 rounded-xl bg-slate-800 border border-white/10 text-sm font-semibold text-slate-300 active:scale-[0.98] transition">
             ← Hủy phòng & quay lại
+          </button>
+        </div>
+
+        <!-- Online 3G/4G Guest Waiting Room (for 3-6 player Card rooms) -->
+        <div id="lobbyOnlineGuestWaitView" class="hidden space-y-3.5 text-center">
+          <div class="text-xs font-extrabold text-emerald-300 uppercase tracking-wider">🃏 Đã vào phòng Online</div>
+          <div class="p-4 rounded-2xl bg-slate-950/80 border border-emerald-400/25 space-y-3">
+            <div class="text-xs text-slate-400">Mã phòng: <span id="onlineGuestRoomCode" class="font-mono font-black text-white tracking-widest">-----</span></div>
+            <div id="onlineGuestModeBadge" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-400/35 text-[11px] font-bold text-amber-300">
+              🃏 15 Bóng Chia Bài
+            </div>
+            <div class="text-left space-y-1.5 pt-2 border-t border-white/10">
+              <div class="flex items-center justify-between text-[11px] font-bold text-slate-300">
+                <span>Người chơi đã vào</span>
+                <span id="onlineGuestRosterCount" class="text-emerald-300">2/4</span>
+              </div>
+              <div id="onlineGuestRoster" class="flex flex-wrap gap-1.5"></div>
+            </div>
+            <div class="text-xs text-sky-300 font-medium flex items-center justify-center gap-2 pt-1">
+              <span class="w-2 h-2 rounded-full bg-sky-400 animate-ping"></span>
+              <span>Đang chờ Chủ phòng bấm Bắt đầu...</span>
+            </div>
+          </div>
+          <button id="btnLeaveOnlineGuestWait" type="button"
+                  class="w-full py-3 rounded-xl bg-slate-800 border border-white/10 text-sm font-semibold text-slate-300 active:scale-[0.98] transition">
+            ← Rời phòng
           </button>
         </div>
 
@@ -624,7 +722,7 @@
         <h2 id="winnerTitle" class="text-2xl font-black text-amber-300">Người chơi 1 Thắng!</h2>
         <p id="winnerReason" class="text-xs text-slate-300 mt-1 leading-relaxed"></p>
       </div>
-      <div class="flex items-center justify-center gap-6 py-3 rounded-2xl bg-slate-950/80 border border-white/10">
+      <div id="finalScoreTwoWrap" class="flex items-center justify-center gap-6 py-3 rounded-2xl bg-slate-950/80 border border-white/10">
         <div>
           <div class="text-[10px] uppercase text-slate-400">Người chơi 1</div>
           <div id="finalScoreP1" class="text-2xl font-black text-emerald-400">0</div>
@@ -635,6 +733,8 @@
           <div id="finalScoreP2" class="text-2xl font-black text-sky-400">0</div>
         </div>
       </div>
+      <!-- Multi-player Revealed Cards & Standings (Card 15-Ball Mode) -->
+      <div id="finalCardSummary" class="hidden max-h-48 overflow-y-auto space-y-1.5 text-left p-2.5 rounded-2xl bg-slate-950/80 border border-white/10"></div>
       <div class="flex flex-col gap-2.5">
         <button id="btnRematch"
                 class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 text-slate-950 font-extrabold text-sm active:scale-[0.98] transition">
@@ -660,7 +760,14 @@
         <p><strong class="text-white">1. Xếp bi hình thoi:</strong> Bi số <span class="text-amber-300 font-bold">1</span> ở đỉnh trước (chấm cuối bàn), bi số <span class="text-amber-300 font-bold">9 (sọc vàng)</span> ở chính giữa.</p>
         <p><strong class="text-white">2. Chạm bi nhỏ nhất trước:</strong> Trong mọi lượt đánh, bi cái bắt buộc phải chạm viên bi có số nhỏ nhất trên bàn đầu tiên (được đánh dấu vòng sáng vàng).</p>
         <p><strong class="text-white">3. Phạm lỗi (Foul) & Đặt bi tự do (Ball-in-Hand):</strong> Xảy ra khi bi cái rơi lỗ, không chạm bi nào, chạm sai bi nhỏ nhất, hoặc không có bi nào vào lỗ/chạm băng sau va chạm. Đối thủ được kéo đặt bi cái tự do trên bàn.</p>
-        <p><strong class="text-white">4. Điều kiện thắng:</strong> Đưa bi số 9 vào lỗ hợp lệ (kể cả đánh cộng/combo) hoặc thắng ngay cú phá bi (<span class="text-emerald-300 font-bold">Golden Break</span>). Phạm <span class="text-red-400 font-bold">3 lỗi liên tiếp</span> sẽ bị xử thua ngay lập tức!</p>
+        <p><strong class="text-white">4. Điều kiện thắng (9 Bóng):</strong> Đưa bi số 9 vào lỗ hợp lệ (kể cả đánh cộng/combo) hoặc thắng ngay cú phá bi (<span class="text-emerald-300 font-bold">Golden Break</span>). Phạm <span class="text-red-400 font-bold">3 lỗi liên tiếp</span> sẽ bị xử thua ngay lập tức!</p>
+        <div class="p-3 rounded-xl bg-amber-950/30 border border-amber-400/25 space-y-1.5">
+          <div class="font-bold text-amber-300">🃏 Luật Bi-a 15 Bóng Chia Bài (2–6 Người chơi):</div>
+          <div>• <strong>Chia bài 52 lá:</strong> Mỗi người nhận 1 lá bài bí mật (<span class="text-white font-bold">A = 1, 2..10, J = 11, Q = 12, K = 13</span>). Chỉ riêng người đó thấy bài của mình.</div>
+          <div>• <strong>Thứ tự lượt:</strong> Ván đầu hệ thống xếp ngẫu nhiên. Ván sau người thắng đi đầu, giữ nguyên vòng thứ tự ban đầu.</div>
+          <div>• <strong>Thua luôn:</strong> Đánh không chạm bi, không ăn bi mà cũng không chạm băng, hoặc bi cái rơi lỗ → <span class="text-red-400 font-bold">Xử thua luôn!</span></div>
+          <div>• <strong>Ăn bi:</strong> Ăn trúng số bài mình → <span class="text-emerald-300 font-bold">Thắng luôn!</span> Ăn trúng số bài người khác → người đó <span class="text-red-400 font-bold">thua luôn</span> và bạn bắn tiếp. Ăn bi không phải của ai → bắn tiếp. Đánh trượt → mất lượt.</div>
+        </div>
         <div class="p-3 rounded-xl bg-slate-950/80 border border-white/10 space-y-1">
           <div class="font-bold text-emerald-300">🎮 Điều khiển cảm ứng:</div>
           <div>• <strong>Chạm & kéo trên bàn:</strong> Xoay góc cơ (chạm nhanh vào 1 điểm để ngắm thẳng tới điểm đó).</div>
@@ -700,12 +807,56 @@
     </div>
   </div>
 
+  <!-- ==================== SECRET CARD PRIVACY MODAL (15-BALL CARD MODE) ==================== -->
+  <div id="secretCardModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/88 backdrop-blur-md">
+    <div class="w-full max-w-xs rounded-3xl bg-slate-900 border border-amber-400/35 shadow-2xl p-5 text-center space-y-4">
+      <div>
+        <div class="text-[11px] font-extrabold uppercase tracking-wider text-amber-300">🃏 Lá bài bí mật của riêng bạn</div>
+        <div id="secretCardOwnerName" class="text-sm font-bold text-white mt-0.5">Người chơi 1</div>
+      </div>
+
+      <!-- Face-Down Privacy Shield (used on Pass & Play 1-device mode) -->
+      <div id="secretCardHiddenBox" class="hidden py-8 px-4 rounded-2xl bg-gradient-to-br from-indigo-950 via-slate-900 to-rose-950 border-2 border-amber-400/40 space-y-3">
+        <div class="text-5xl">🂠</div>
+        <div class="text-xs text-slate-300 leading-relaxed">
+          Chỉ đưa màn hình cho <strong id="secretCardShieldOwner" class="text-amber-300">Người chơi 1</strong> xem để tránh lộ bài!
+        </div>
+        <button id="btnRevealSecretCard" type="button"
+                class="w-full py-2.5 rounded-xl bg-amber-400 text-slate-950 font-extrabold text-xs shadow active:scale-95 transition">
+          👁 Lật xem bài của tôi
+        </button>
+      </div>
+
+      <!-- Face-Up Playing Card Display -->
+      <div id="secretCardFaceBox" class="space-y-3">
+        <div class="mx-auto w-36 h-52 rounded-2xl bg-white text-slate-950 shadow-2xl border-2 border-slate-200 p-3 flex flex-col justify-between relative">
+          <div id="secretCardCornerTop" class="text-left leading-none font-black text-2xl">
+            <span>A</span><span class="block text-xl">♠</span>
+          </div>
+          <div id="secretCardCenterSuit" class="text-6xl leading-none">♠</div>
+          <div id="secretCardCornerBot" class="text-right leading-none font-black text-2xl rotate-180">
+            <span>A</span><span class="block text-xl">♠</span>
+          </div>
+        </div>
+        <div id="secretCardBallHint" class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-950 border border-white/15 text-xs font-bold text-emerald-300">
+          Mục tiêu: Bi số 1
+        </div>
+      </div>
+
+      <button id="btnCloseSecretCard" type="button"
+              class="w-full py-3 rounded-xl bg-slate-800 border border-white/15 text-sm font-bold text-white active:scale-95 transition">
+        🙈 Ẩn bài & Tiếp tục đánh
+      </button>
+    </div>
+  </div>
+
   <!-- ==================== GAME SCRIPTS (Zero-Build Order) ==================== -->
   <script src="js/config.js"></script>
   <script src="js/firebase-config.js"></script>
   <script src="js/audio.js"></script>
   <script src="js/physics.js"></script>
   <script src="js/rules.js"></script>
+  <script src="js/card-rules.js"></script>
   <script src="js/renderer.js"></script>
   <script src="js/network.js"></script>
   <script src="js/firebase-online.js"></script>

@@ -459,18 +459,21 @@
     }
 
     _drawTargetBallHalo(ctx, state) {
-      if (!state.lowestBall || state.phase === 'GAME_OVER') return;
-      const b = this.physics.balls.get(state.lowestBall);
+      if (state.phase === 'GAME_OVER') return;
+      const highlightId = state.lowestBall || state.secretTargetBall || null;
+      if (!highlightId) return;
+      const b = this.physics.balls.get(highlightId);
       if (!b || b.pocketed) return;
 
       const { BALL_RADIUS: R } = this.cfg;
       const pulse = 0.5 + 0.5 * Math.sin(this.time * 4.5);
+      const rgb = state.secretTargetBall && !state.lowestBall ? '56, 189, 248' : '250, 204, 21';
 
       ctx.save();
       ctx.beginPath();
       ctx.arc(b.x, b.y, R + 0.13 + pulse * 0.09, 0, Math.PI * 2);
       ctx.lineWidth = 0.07;
-      ctx.strokeStyle = `rgba(250, 204, 21, ${0.35 + pulse * 0.45})`;
+      ctx.strokeStyle = `rgba(${rgb}, ${0.35 + pulse * 0.45})`;
       ctx.stroke();
       ctx.restore();
     }
@@ -605,7 +608,8 @@
 
     _drawBalls(ctx, state) {
       const { BALL_RADIUS: R } = this.cfg;
-      for (let id = 1; id <= 9; id++) {
+      const maxId = this.physics.activeBallCount || 9;
+      for (let id = 1; id <= maxId; id++) {
         const b = this.physics.balls.get(id);
         if (!b || b.pocketed) continue;
         this._drawSingleBall(ctx, id, b.x, b.y, R, b.rollX, b.rollY, true);
@@ -670,14 +674,14 @@
       }
 
       // Crisp white number medallion & ball number (counter-rotated in landscape so text stays upright)
-      if (id >= 1 && id <= 9) {
+      if (id >= 1 && id <= 15) {
         const shiftX = Math.sin(rollX * 0.6) * r * 0.18;
         const shiftY = Math.sin(rollY * 0.6) * r * 0.18;
         const nx = x + shiftX;
         const ny = y + shiftY;
 
         ctx.beginPath();
-        ctx.arc(nx, ny, r * 0.48, 0, Math.PI * 2);
+        ctx.arc(nx, ny, r * 0.50, 0, Math.PI * 2);
         ctx.fillStyle = '#ffffff';
         ctx.fill();
 
@@ -687,7 +691,8 @@
           ctx.rotate(-Math.PI / 2);
         }
         ctx.fillStyle = '#0f172a';
-        ctx.font = `800 ${r * 0.72}px system-ui, -apple-system, sans-serif`;
+        const fontSize = id >= 10 ? r * 0.62 : r * 0.72;
+        ctx.font = `800 ${fontSize}px system-ui, -apple-system, sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(String(id), 0, r * 0.04);

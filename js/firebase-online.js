@@ -26,9 +26,11 @@
 
       // Active room state
       this.role = null; // 'fb_host' | 'fb_client' | null
+      this.mySlot = 1;  // 1..6
       this.roomCode = '';
       this.roomRef = null;
       this.roomUnsub = null;
+      this.secretUnsub = null;
       this.publicRoomsUnsub = null;
       this.roomData = null;
 
@@ -269,7 +271,7 @@
       return roomCode;
     }
 
-    async createOnlineRoom(isPublic, initialBoardState, aimAssist = true) {
+    async createOnlineRoom(isPublic, initialBoardState, aimAssist = true, gameType = '9ball', maxPlayers = 2) {
       if (!this.ready || !this.user || !this.db) {
         this._notifyStatus('error', 'Vui lòng đăng nhập Google trước khi tạo phòng Online.');
         return null;
@@ -278,6 +280,8 @@
       await this.leaveRoom();
       this._resetSeqCounters();
       const serverTs = global.firebase.firestore.FieldValue.serverTimestamp();
+      const safeType = gameType === 'card15' ? 'card15' : '9ball';
+      const safeMax = safeType === 'card15' ? Math.max(2, Math.min(6, Number(maxPlayers) || 4)) : 2;
 
       // Try up to 4 times for unique room code (strictly unused doc IDs for clean create rule)
       let code = '';
@@ -298,18 +302,25 @@
         return null;
       }
 
+      const hostName = (this.user.displayName || 'Host').slice(0, 80);
+      const hostPhoto = (this.user.photoURL || '').slice(0, 500);
+
       this._localBoardSeq = 1;
       const roomDoc = {
         code,
         isPublic: Boolean(isPublic),
         aimAssist: Boolean(aimAssist),
+        gameType: safeType,
+        maxPlayers: safeMax,
         status: 'waiting',
         hostUid: this.user.uid,
-        hostName: (this.user.displayName || 'Host').slice(0, 80),
-        hostPhoto: (this.user.photoURL || '').slice(0, 500),
+        hostName,
+        hostPhoto,
         guestUid: null,
         guestName: null,
         guestPhoto: null,
+        players: [{ slot: 1, uid: this.user.uid, name: hostName, photo: hostPhoto }],
+        playerUids: [this.user.uid],
         createdAt: serverTs,
         updatedAt: serverTs,
         aim: null,
@@ -330,13 +341,17 @@
       }
 
       this.role = 'fb_host';
+      this.mySlot = 1;
       this.roomCode = code;
       this.roomRef = ref;
       this._peerJoinedNotified = false;
       this._subscribeRoom(ref);
+      if (safeType === 'card15') {
+        this._subscribeMySecretCard(ref);
+      }
 
       if (this.handlers.onRoomCreated) {
-        this.handlers.onRoomCreated(code, this.getOnlineJoinUrl(code));
+        this.handlers.onRoomCreated(code, this.getOnlineJoinUrl(code), roomDoc);
       }
       return code;
     }
@@ -361,6 +376,12 @@
 
       const ref = this.db.collection('rooms').doc(code);
       const serverTs = global.firebase.firestore.FieldValue.serverTimestamp();
+      const myName = (this.user.displayName || 'Khách').slice(0, 80);
+      const myPhoto = (this.user.photoURL || '').slice(0, 500);
+      let assignedSlot = 2;
+      let joinedRoomType = '9ball';
+      let startedImmediately = true;
+      let joinedRoomSnapshot = null;
 
       try {
         await this.db.runTransaction(async (tx) => {
@@ -372,17 +393,48 @@
           if (data.hostUid === this.user.uid) {
             throw new Error('SELF_JOIN');
           }
-          if (data.status !== 'waiting' || data.guestUid !== null) {
+          if (data.status !== 'waiting') {
             throw new Error('ROOM_FULL');
           }
 
-          tx.update(ref, {
-            guestUid: this.user.uid,
-            guestName: (this.user.displayName || 'Khách').slice(0, 80),
-            guestPhoto: (this.user.photoURL || '').slice(0, 500),
-            status: 'playing',
+          const maxP = Number(data.maxPlayers) || 2;
+          joinedRoomType = data.gameType === 'card15' ? 'card15' : '9ball';
+          const existingPlayers = Array.isArray(data.players)
+            ? data.players.slice()
+            : [{ slot: 1, uid: data.hostUid, name: data.hostName, photo: data.hostPhoto || '' }];
+          const existingUids = Array.isArray(data.playerUids) ? data.playerUids.slice() : [data.hostUid];
+
+          if (existingUids.includes(this.user.uid)) {
+            throw new Error('ALREADY_IN');
+          }
+          if (existingUids.length >= maxP) {
+            throw new Error('ROOM_FULL');
+          }
+
+          assignedSlot = existingPlayers.length + 1;
+          const nextPlayers = [...existingPlayers, { slot: assignedSlot, uid: this.user.uid, name: myName, photo: myPhoto }];
+          const nextUids = [...existingUids, this.user.uid];
+
+          // 2-player rooms start immediately on join; 3-6 player rooms wait in lobby until Host clicks Start (or full)
+          const shouldStart = maxP === 2;
+          startedImmediately = shouldStart;
+
+          const updatePayload = {
+            players: nextPlayers,
+            playerUids: nextUids,
+            status: shouldStart ? 'playing' : 'waiting',
             updatedAt: serverTs,
-          });
+          };
+
+          // Populate guestUid/Name/Photo when first non-host player joins
+          if (!data.guestUid) {
+            updatePayload.guestUid = this.user.uid;
+            updatePayload.guestName = myName;
+            updatePayload.guestPhoto = myPhoto;
+          }
+
+          tx.update(ref, updatePayload);
+          joinedRoomSnapshot = { ...data, ...updatePayload };
         });
       } catch (err) {
         const m = err && err.message;
@@ -390,8 +442,10 @@
           this._notifyStatus('error', `Không tìm thấy phòng "${code}".`);
         } else if (m === 'SELF_JOIN') {
           this._notifyStatus('error', 'Bạn không thể tự vào phòng do chính mình tạo!');
+        } else if (m === 'ALREADY_IN') {
+          this._notifyStatus('error', 'Bạn đã ở trong phòng này rồi!');
         } else if (m === 'ROOM_FULL') {
-          this._notifyStatus('error', `Phòng "${code}" đã đầy hoặc đã đóng!`);
+          this._notifyStatus('error', `Phòng "${code}" đã đầy hoặc đã bắt đầu!`);
         } else {
           this._notifyStatus('error', 'Lỗi vào phòng: ' + this._friendlyFirestoreError(err));
         }
@@ -399,15 +453,65 @@
       }
 
       this.role = 'fb_client';
+      this.mySlot = assignedSlot;
       this.roomCode = code;
       this.roomRef = ref;
-      this._peerJoinedNotified = true;
+      this.roomData = joinedRoomSnapshot;
+      this._peerJoinedNotified = startedImmediately;
       this._subscribeRoom(ref);
+      if (joinedRoomType === 'card15') {
+        this._subscribeMySecretCard(ref);
+      }
 
-      if (this.handlers.onMatchConnected) {
-        this.handlers.onMatchConnected('fb_client', code);
+      if (startedImmediately && this.handlers.onMatchConnected) {
+        this.handlers.onMatchConnected('fb_client', code, joinedRoomSnapshot);
+      } else if (!startedImmediately && this.handlers.onGuestWaitingRoom) {
+        this.handlers.onGuestWaitingRoom(code, joinedRoomSnapshot);
       }
       return true;
+    }
+
+    /** Host writes strictly private secret cards into rooms/{code}/secrets/{uid} */
+    async hostDealSecretCards(cardsList, roundSeq) {
+      if (this.role !== 'fb_host' || !this.roomRef || !this.db) return;
+      const batch = this.db.batch();
+      const serverTs = global.firebase.firestore.FieldValue.serverTimestamp();
+      for (const item of cardsList) {
+        if (!item.uid) continue;
+        const secretRef = this.roomRef.collection('secrets').doc(item.uid);
+        batch.set(secretRef, {
+          uid: item.uid,
+          slot: item.slot,
+          rank: item.rank,
+          suit: item.suit,
+          value: item.value,
+          roundSeq,
+          updatedAt: serverTs,
+        });
+      }
+      await batch.commit();
+    }
+
+    _subscribeMySecretCard(roomRef) {
+      if (this.secretUnsub) {
+        this.secretUnsub();
+        this.secretUnsub = null;
+      }
+      if (!this.user) return;
+      const mySecretRef = roomRef.collection('secrets').doc(this.user.uid);
+      this.secretUnsub = mySecretRef.onSnapshot(
+        (snap) => {
+          if (!snap.exists) return;
+          const card = snap.data();
+          if (card && this.handlers.onMySecretCard) {
+            this.handlers.onMySecretCard({
+              ...card,
+              red: card.suit === '♥' || card.suit === '♦',
+            });
+          }
+        },
+        () => {}
+      );
     }
 
     _subscribeRoom(ref) {
@@ -433,11 +537,14 @@
             return;
           }
 
-          // Host detects Guest joining!
-          if (this.role === 'fb_host' && !this._peerJoinedNotified && data.guestUid && data.status === 'playing') {
+          // Detect match start transition (Host on 2P auto-start, or Guest when Host clicks Start on 3-6P)
+          const hasEnoughPlayers =
+            (Array.isArray(data.playerUids) && data.playerUids.length >= 2) || Boolean(data.guestUid);
+
+          if (!this._peerJoinedNotified && hasEnoughPlayers && data.status === 'playing') {
             this._peerJoinedNotified = true;
             if (this.handlers.onMatchConnected) {
-              this.handlers.onMatchConnected('fb_host', this.roomCode, data);
+              this.handlers.onMatchConnected(this.role, this.roomCode, data);
             }
           }
 
@@ -445,12 +552,9 @@
             this.handlers.onRoomMeta(data);
           }
 
-          // Live aiming update from opponent
+          // Live aiming update from any OTHER player
           if (data.aim && typeof data.aim.angle === 'number') {
-            const isFromOpponent =
-              (this.role === 'fb_host' && data.aim.by === 2) ||
-              (this.role === 'fb_client' && data.aim.by === 1);
-            if (isFromOpponent && this.handlers.onRemoteAim) {
+            if (data.aim.by !== this.mySlot && this.handlers.onRemoteAim) {
               this.handlers.onRemoteAim(data.aim);
             }
           }
@@ -589,6 +693,8 @@
         .update({
           guestAction: {
             ...sanitized,
+            fromSlot: this.mySlot,
+            fromUid: this.user ? this.user.uid : '',
             seq: this._localGuestActionSeq,
             ts: Date.now(),
           },
@@ -598,11 +704,15 @@
     }
 
     isConnected() {
+      const hasPlayers =
+        this.roomData &&
+        ((Array.isArray(this.roomData.playerUids) && this.roomData.playerUids.length >= 2) ||
+          Boolean(this.roomData.guestUid));
       return Boolean(
         this.roomRef &&
           this.roomData &&
           (this.roomData.status === 'playing' || this.roomData.status === 'finished') &&
-          this.roomData.guestUid
+          hasPlayers
       );
     }
 
@@ -631,7 +741,12 @@
         this.roomUnsub();
         this.roomUnsub = null;
       }
+      if (this.secretUnsub) {
+        this.secretUnsub();
+        this.secretUnsub = null;
+      }
       this.role = null;
+      this.mySlot = 1;
       this.roomCode = '';
       this.roomRef = null;
       this.roomData = null;
