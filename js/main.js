@@ -185,7 +185,6 @@
         authSignedInBar: $('authSignedInBar'),
         btnGoogleSignIn: $('btnGoogleSignIn'),
         btnGoogleSignOut: $('btnGoogleSignOut'),
-        btnOpenFbConfig: $('btnOpenFbConfig'),
         userAvatarImg: $('userAvatarImg'),
         userDisplayName: $('userDisplayName'),
         userStatsText: $('userStatsText'),
@@ -223,12 +222,6 @@
         onlineGuestRosterCount: $('onlineGuestRosterCount'),
         onlineGuestRoster: $('onlineGuestRoster'),
         btnLeaveOnlineGuestWait: $('btnLeaveOnlineGuestWait'),
-        fbConfigModal: $('fbConfigModal'),
-        btnCloseFbConfig: $('btnCloseFbConfig'),
-        fbConfigTextarea: $('fbConfigTextarea'),
-        fbConfigMsg: $('fbConfigMsg'),
-        btnSaveFbConfig: $('btnSaveFbConfig'),
-        btnResetFbConfig: $('btnResetFbConfig'),
         btnLocalType9: $('btnLocalType9'),
         btnLocalType15: $('btnLocalType15'),
         localPlayerCountWrap: $('localPlayerCountWrap'),
@@ -321,14 +314,10 @@
         this.dom.lobbyModal.classList.add('hidden');
       });
 
-      // Google Sign-In / Sign-Out & Firebase Quick Config
+      // Google Sign-In / Sign-Out
       this.dom.btnGoogleSignIn.addEventListener('click', () => {
         this.audio.unlock();
         this.dom.authErrorMsg.classList.add('hidden');
-        if (!NineBall.isFirebaseConfigured()) {
-          this._openFbConfigModal();
-          return;
-        }
         this.fb.signInWithGoogle();
       });
 
@@ -337,27 +326,9 @@
         this._openLobby('menu');
       });
 
-      this.dom.btnOpenFbConfig.addEventListener('click', () => {
-        this._openFbConfigModal();
-      });
-      this.dom.btnCloseFbConfig.addEventListener('click', () => {
-        this.dom.fbConfigModal.classList.add('hidden');
-      });
-      this.dom.btnSaveFbConfig.addEventListener('click', () => {
-        this._saveFbConfigFromModal();
-      });
-      this.dom.btnResetFbConfig.addEventListener('click', () => {
-        NineBall.clearCustomFirebaseConfig();
-        global.location.reload();
-      });
-
       // Online 3G/4G (Firebase) Lobby Flows
       this.dom.btnOpenOnline.addEventListener('click', () => {
         this.audio.unlock();
-        if (!NineBall.isFirebaseConfigured()) {
-          this._openFbConfigModal();
-          return;
-        }
         if (!this.fb.user) {
           this.dom.authErrorMsg.classList.remove('hidden');
           this.dom.authErrorMsg.textContent = 'Vui lòng đăng nhập Google trước để chơi Online 3G/4G!';
@@ -1437,38 +1408,6 @@
     }
 
     // ==================== FIREBASE 3G/4G HANDLERS ====================
-
-    _openFbConfigModal() {
-      const cur = NineBall.getFirebaseConfig();
-      this.dom.fbConfigTextarea.value = JSON.stringify(cur, null, 2);
-      this.dom.fbConfigMsg.classList.add('hidden');
-      this.dom.fbConfigModal.classList.remove('hidden');
-    }
-
-    _saveFbConfigFromModal() {
-      const raw = (this.dom.fbConfigTextarea.value || '').trim();
-      try {
-        // Accept pure JSON or JS object snippet pasted from Firebase Console
-        const jsonLike = raw
-          .replace(/^[\s\S]*?(\{[\s\S]*\})[\s\S]*$/, '$1')
-          .replace(/([{,]\s*)([a-zA-Z0-9_]+)\s*:/g, '$1"$2":')
-          .replace(/'/g, '"')
-          .replace(/,\s*}/g, '}');
-        const parsed = JSON.parse(jsonLike);
-        if (!parsed.apiKey || !parsed.projectId || !parsed.authDomain) {
-          throw new Error('Thiếu apiKey, authDomain hoặc projectId');
-        }
-        NineBall.saveCustomFirebaseConfig(parsed);
-        this.dom.fbConfigMsg.classList.remove('hidden');
-        this.dom.fbConfigMsg.className = 'text-xs text-center font-semibold text-emerald-300';
-        this.dom.fbConfigMsg.textContent = 'Đã lưu cấu hình Firebase! Đang tải lại...';
-        setTimeout(() => global.location.reload(), 600);
-      } catch (err) {
-        this.dom.fbConfigMsg.classList.remove('hidden');
-        this.dom.fbConfigMsg.className = 'text-xs text-center font-semibold text-red-300';
-        this.dom.fbConfigMsg.textContent = 'Cấu hình không hợp lệ: ' + err.message;
-      }
-    }
 
     _onFbConfigMissing() {
       this.dom.authSignedOutBar.classList.remove('hidden');
