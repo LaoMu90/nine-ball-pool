@@ -31,6 +31,7 @@
       this.pocketAnims = [];  // active falling-ball animations
       this.shotTelemetry = this._createEmptyTelemetry();
       this.cueSpin = this._createEmptySpin();
+      this.pendingBreakEnergy = null;
       this.isMoving = false;
       this.cueStrikeFlash = 0;
 
@@ -272,6 +273,10 @@
               this.cueSpin.hasImpactedBall = true;
               this.cueSpin.pendingThrow = { objBallId: uB.id };
             }
+            if (this.pendingBreakEnergy && !this.pendingBreakEnergy.hitBallId) {
+              this.pendingBreakEnergy.hitBallId = uB.id;
+              this.pendingBreakEnergy.impactSpeed = relSpeed;
+            }
           } else if (uB.id === 0 && uA.id > 0) {
             if (this.shotTelemetry.firstBallHit === null) {
               this.shotTelemetry.firstBallHit = uA.id;
@@ -279,6 +284,10 @@
             if (!this.cueSpin.hasImpactedBall) {
               this.cueSpin.hasImpactedBall = true;
               this.cueSpin.pendingThrow = { objBallId: uA.id };
+            }
+            if (this.pendingBreakEnergy && !this.pendingBreakEnergy.hitBallId) {
+              this.pendingBreakEnergy.hitBallId = uA.id;
+              this.pendingBreakEnergy.impactSpeed = relSpeed;
             }
           }
 
@@ -330,6 +339,7 @@
       this.pocketAnims = [];
       this.shotTelemetry = this._createEmptyTelemetry();
       this.cueSpin = this._createEmptySpin();
+      this.pendingBreakEnergy = null;
       this.isMoving = false;
       this._parkUnusedBalls(10, 15);
 
@@ -378,6 +388,7 @@
       this.pocketAnims = [];
       this.shotTelemetry = this._createEmptyTelemetry();
       this.cueSpin = this._createEmptySpin();
+      this.pendingBreakEnergy = null;
       this.isMoving = false;
 
       const others = [1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15];
@@ -538,16 +549,26 @@
 
       const p = Math.max(0.04, Math.min(1, powerNorm));
       const { MIN_SHOT_SPEED, MAX_SHOT_SPEED } = this.cfg.PHYSICS;
-      // Slightly quadratic power curve; extreme off-center strikes convert a bit of energy to spin
+      // Smooth power curve: delicate touch at low power, thunderous speed at 85-100% break power
       const offCenterFactor = 1 - 0.12 * (sx * sx + sy * sy);
       const speed =
-        (MIN_SHOT_SPEED + (MAX_SHOT_SPEED - MIN_SHOT_SPEED) * Math.pow(p, 1.35)) * offCenterFactor;
+        (MIN_SHOT_SPEED + (MAX_SHOT_SPEED - MIN_SHOT_SPEED) * Math.pow(p, 1.45)) * offCenterFactor;
 
       const dirX = Math.cos(angleRad);
       const dirY = Math.sin(angleRad);
 
       this.shotTelemetry = this._createEmptyTelemetry();
       this.shotTelemetry.soundQueue.push({ type: 'cue', intensity: p });
+
+      // Track break energy for elastic rack-cluster wave propagation on powerful breaks
+      this.pendingBreakEnergy = {
+        shotSpeed: speed,
+        dirX,
+        dirY,
+        hitBallId: null,
+        impactSpeed: 0,
+        consumed: false,
+      };
 
       // Initialize Cue Ball spin reservoirs
       this.cueSpin = {
@@ -587,6 +608,13 @@
       let vy = vel.y;
       let changed = false;
       let spinActive = false;
+
+      // 0. Explosive deterministic rack scatter on high-power break impact
+      // Compensates for Box2D sequential impulse damping across tightly racked 9-ball / 15-ball clusters
+      if (this.pendingBreakEnergy && this.pendingBreakEnergy.hitBallId && !this.pendingBreakEnergy.consumed) {
+        this.pendingBreakEnergy.consumed = true;
+        this._applyBreakClusterScatter(this.pendingBreakEnergy);
+      }
 
       // 1. Subtle spin-induced throw on struck object ball
       if (sp.pendingThrow) {
@@ -685,6 +713,95 @@
       }
 
       return spinActive;
+    }
+
+    /**
+     * Propagate realistic radial & forward elastic shockwave through tightly racked clusters (>= 4 balls)
+     * on powerful break shots so 9-ball diamonds and 15-ball triangles explode cleanly across the table.
+     * Fully deterministic (no Math.random) so Host & Client stay in lockstep on 3G/4G.
+     */
+    _applyBreakClusterScatter(brk) {
+      if (brk.impactSpeed < 18) return;
+      const hitBall = this.balls.get(brk.hitBallId);
+      if (!hitBall || hitBall.pocketed) return;
+
+      const pl = this.pl;
+      const { BALL_RADIUS: R } = this.cfg;
+      const neighborDist = R * 2.65;
+
+      // BFS to detect tightly clustered rack around impacted ball
+      const cluster = [];
+      const visited = new Set([hitBall.id]);
+      const queue = [hitBall];
+      while (queue.length > 0) {
+        const cur = queue.shift();
+        cluster.push(cur);
+        for (let id = 1; id <= this.activeBallCount; id++) {
+          if (visited.has(id)) continue;
+          const nb = this.balls.get(id);
+          if (!nb || nb.pocketed) continue;
+          if (Math.hypot(nb.x - cur.x, nb.y - cur.y) <= neighborDist) {
+            visited.add(id);
+            queue.push(nb);
+          }
+        }
+      }
+
+      // Only apply on genuine rack/cluster breaks (4+ clustered object balls)
+      if (cluster.length < 4) return;
+
+      // Compute cluster centroid & max radius
+      let cx = 0;
+      let cy = 0;
+      for (const b of cluster) {
+        cx += b.x;
+        cy += b.y;
+      }
+      cx /= cluster.length;
+      cy /= cluster.length;
+
+      let maxDist = 0.01;
+      for (const b of cluster) {
+        const d = Math.hypot(b.x - cx, b.y - cy);
+        if (d > maxDist) maxDist = d;
+      }
+
+      const k = Math.min(1.45, (brk.impactSpeed - 14) / 26);
+      const perpX = -brk.dirY;
+      const perpY = brk.dirX;
+
+      for (const b of cluster) {
+        const dx = b.x - cx;
+        const dy = b.y - cy;
+        const dist = Math.hypot(dx, dy);
+        const relDist = dist / maxDist;
+
+        let nx;
+        let ny;
+        if (dist > 0.06) {
+          nx = dx / dist;
+          ny = dy / dist;
+        } else {
+          // Center ball (e.g. 9-ball or 8-ball): subtle deterministic kick outward
+          const sign = b.id % 2 === 0 ? 1 : -1;
+          nx = brk.dirX * 0.72 + perpX * sign * 0.69;
+          ny = brk.dirY * 0.72 + perpY * sign * 0.69;
+        }
+
+        // Outer wing balls & back-row balls scatter sharply outward into cushions & open table
+        const radialBoost = (6.8 + 12.8 * relDist) * k;
+        const lateralChaos = ((b.id % 3) - 1) * 2.4 * k;
+        const forwardBoost = (4.2 + (1 - relDist) * 4.5) * k;
+
+        const curV = b.body.getLinearVelocity();
+        const nvx = curV.x + nx * radialBoost + brk.dirX * forwardBoost + perpX * lateralChaos;
+        const nvy = curV.y + ny * radialBoost + brk.dirY * forwardBoost + perpY * lateralChaos;
+        b.body.setLinearVelocity(pl.Vec2(nvx, nvy));
+        b.vx = nvx;
+        b.vy = nvy;
+      }
+
+      this.shotTelemetry.soundQueue.push({ type: 'ball', intensity: 1.0 });
     }
 
     /**

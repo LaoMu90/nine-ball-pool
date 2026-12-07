@@ -88,23 +88,23 @@
     CARD_SUITS,
     CARD_RANKS,
 
-    // Box2D / Physics tuning (60fps render, 4 sub-steps = 240Hz physics)
+    // Box2D / Physics tuning (60fps render, 6 sub-steps = 360Hz high-precision physics)
     PHYSICS: {
       FIXED_DT: 1 / 60,
-      SUB_STEPS: 4,
-      VELOCITY_ITERS: 10,
-      POSITION_ITERS: 6,
+      SUB_STEPS: 6,
+      VELOCITY_ITERS: 16,
+      POSITION_ITERS: 8,
       BALL_DENSITY: 1.0,
-      BALL_RESTITUTION: 0.94,
-      BALL_FRICTION: 0.03,
-      CUSHION_RESTITUTION: 0.80,
-      CUSHION_FRICTION: 0.08,
-      // Natural felt rolling resistance (deceleration in world units/s^2 + subtle viscous damping)
-      LINEAR_DAMPING: 0.55,
-      COULOMB_DECEL: 3.1,
+      BALL_RESTITUTION: 0.97,
+      BALL_FRICTION: 0.025,
+      CUSHION_RESTITUTION: 0.85,
+      CUSHION_FRICTION: 0.06,
+      // Fast tournament Simonis felt: low viscous drag + smooth Coulomb deceleration
+      LINEAR_DAMPING: 0.22,
+      COULOMB_DECEL: 2.55,
       STOP_SPEED: 0.09,
       MIN_SHOT_SPEED: 2.2,
-      MAX_SHOT_SPEED: 38.0,
+      MAX_SHOT_SPEED: 54.0,
     },
 
     NETWORK: {
