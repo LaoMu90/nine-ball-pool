@@ -145,8 +145,8 @@
       this._drawPocketAnims(ctx);
       this._drawTargetBallHalo(ctx, state);
 
-      // Draw aiming guide underneath balls (or just above felt)
-      if (state.showAim && !this.physics.isMoving) {
+      // Draw aiming guide underneath balls (only when room aimAssist is enabled)
+      if (state.showAim && state.aimAssist !== false && !this.physics.isMoving) {
         const guide = this.physics.computeAimGuide(
           state.aimAngle,
           state.lowestBall,

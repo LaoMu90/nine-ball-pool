@@ -26,6 +26,7 @@
       this.power = 0;
       this.spinX = 0; // Cue tip horizontal offset [-0.85..+0.85] (- Left / + Right English)
       this.spinY = 0; // Cue tip vertical offset   [-0.85..+0.85] (+ Follow/Cule / - Draw/Trô)
+      this.aimAssist = true; // Host room setting: show aiming guide / ghost ball or Pro Mode (hidden)
       this.lastShotCuePos = null;
 
       // Ball-in-Hand drag state
@@ -138,6 +139,7 @@
         ballTray: $('ballTray'),
         netBadge: $('netBadge'),
         netBadgeText: $('netBadgeText'),
+        proModeBadge: $('proModeBadge'),
         btnMute: $('btnMute'),
         muteIcon: $('muteIcon'),
         btnRules: $('btnRules'),
@@ -184,12 +186,14 @@
         btnOnlineBackMenu: $('btnOnlineBackMenu'),
         onlineStatusMsg: $('onlineStatusMsg'),
         chkOnlinePublic: $('chkOnlinePublic'),
+        chkOnlineAimAssist: $('chkOnlineAimAssist'),
         btnCreateOnlineRoom: $('btnCreateOnlineRoom'),
         onlineJoinCodeInput: $('onlineJoinCodeInput'),
         btnJoinOnlineCode: $('btnJoinOnlineCode'),
         publicRoomsList: $('publicRoomsList'),
         onlineHostCode: $('onlineHostCode'),
         btnCopyOnlineCode: $('btnCopyOnlineCode'),
+        onlineHostModeBadge: $('onlineHostModeBadge'),
         onlineQrContainer: $('onlineQrContainer'),
         onlineHostStatus: $('onlineHostStatus'),
         btnCancelOnlineHost: $('btnCancelOnlineHost'),
@@ -200,6 +204,8 @@
         btnSaveFbConfig: $('btnSaveFbConfig'),
         btnResetFbConfig: $('btnResetFbConfig'),
         btnStartLocal: $('btnStartLocal'),
+        chkLocalAimAssist: $('chkLocalAimAssist'),
+        chkPeerAimAssist: $('chkPeerAimAssist'),
         btnOpenHost: $('btnOpenHost'),
         btnOpenJoin: $('btnOpenJoin'),
         btnCloseLobbyResume: $('btnCloseLobbyResume'),
@@ -332,12 +338,15 @@
           scores: this.scores,
         };
         const isPub = Boolean(this.dom.chkOnlinePublic.checked);
+        const aimAssist = Boolean(this.dom.chkOnlineAimAssist.checked);
+        this.aimAssist = aimAssist;
         this.dom.onlineStatusMsg.classList.remove('hidden');
         this.dom.onlineStatusMsg.className = 'text-xs font-medium px-3 py-2 rounded-xl bg-slate-950/80 border border-white/10 text-center text-sky-300';
         this.dom.onlineStatusMsg.textContent = 'Đang tạo phòng Online trên Firebase...';
-        const code = await this.fb.createOnlineRoom(isPub, initialBoard);
+        const code = await this.fb.createOnlineRoom(isPub, initialBoard, aimAssist);
         if (code) {
           this.fb.unsubscribePublicRooms();
+          this._updateOnlineHostModeBadge(aimAssist);
           this._openLobby('onlineHost');
         }
       });
@@ -379,22 +388,31 @@
         this.fb.unsubscribePublicRooms();
         this.fbRoomMeta = null;
         this.mode = 'local';
+        this.aimAssist = Boolean(this.dom.chkLocalAimAssist.checked);
         this.scores = { 1: 0, 2: 0 };
         this.startNewRack(1);
         this.dom.lobbyModal.classList.add('hidden');
         this.dom.gameOverModal.classList.add('hidden');
         this.dom.netBadge.classList.add('hidden');
         this._updateHud();
-        this.showBanner('Chế độ 2 người trên 1 máy', 'Người chơi 1 phá bi trước — chạm bi số 1 đầu tiên!', 'info');
+        const modeDesc = this.aimAssist
+          ? 'Người chơi 1 phá bi trước — chạm bi số 1 đầu tiên!'
+          : '🔥 Chế độ Pro (Tắt thanh điều hướng hỗ trợ) — Người chơi 1 phá bi!';
+        this.showBanner('Chế độ 2 người trên 1 máy', modeDesc, 'info');
       });
 
-      // Host Room
+      // Host Room (PeerJS Wi-Fi)
       this.dom.btnOpenHost.addEventListener('click', () => {
         this.audio.unlock();
+        this.aimAssist = Boolean(this.dom.chkPeerAimAssist.checked);
         this._openLobby('host');
         this.dom.hostRoomCode.textContent = '.....';
         this.dom.qrContainer.innerHTML = '<span class="text-xs text-slate-500">Đang tạo phòng...</span>';
         this.net.hostRoom();
+      });
+
+      this.dom.chkPeerAimAssist.addEventListener('change', () => {
+        this.aimAssist = Boolean(this.dom.chkPeerAimAssist.checked);
       });
 
       this.dom.btnCancelHost.addEventListener('click', () => {
@@ -808,9 +826,13 @@
       this.dom.netBadgeText.textContent = role === 'host' ? `HOST ${this.net.roomCode}` : `P2 ${this.net.roomCode}`;
 
       if (role === 'host') {
+        this.aimAssist = Boolean(this.dom.chkPeerAimAssist.checked);
         this.startNewRack(1);
         this._broadcastFullState(true);
-        this.showBanner('Đã kết nối đối thủ!', 'Bạn là Host (Người chơi 1) — Phá bi trước!', 'good');
+        const desc = this.aimAssist
+          ? 'Bạn là Host (Người chơi 1) — Phá bi trước!'
+          : 'Bạn là Host (P1) • 🔥 Chế độ Pro (Tắt tia ngắm)!';
+        this.showBanner('Đã kết nối đối thủ!', desc, 'good');
       } else {
         this.matchStarted = true;
         this._updateHud();
@@ -880,6 +902,7 @@
         power: this.power,
         spinX: this.spinX,
         spinY: this.spinY,
+        aimAssist: this.aimAssist,
         soundEvents,
       });
     }
@@ -943,6 +966,7 @@
 
           this.clientIsMoving = Boolean(msg.isMoving);
           if (msg.scores) this.scores = { ...msg.scores };
+          if (typeof msg.aimAssist === 'boolean') this.aimAssist = msg.aimAssist;
 
           // Apply ball positions (snap immediately when resting, lerp while moving)
           if (!this.clientIsMoving || !this.clientTargetBalls) {
@@ -1034,6 +1058,7 @@
           power: this.power,
           spinX: this.spinX,
           spinY: this.spinY,
+          aimAssist: this.aimAssist,
           canControl: this.canLocalControl(),
           lowestBall: this.rules.getLowestBallOnTable(),
           draggingCueBall: this.draggingCueBall,
@@ -1215,6 +1240,10 @@
         .map((r) => {
           const name = this._esc(r.hostName || 'Cơ thủ');
           const code = this._esc(r.code || r.id);
+          const hasAssist = r.aimAssist !== false;
+          const modePill = hasAssist
+            ? '<span class="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 text-[9px] font-bold">🎯 Có tia ngắm</span>'
+            : '<span class="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 text-[9px] font-bold">🔥 Pro (Tắt ngắm)</span>';
           const avatar = r.hostPhoto
             ? `<img src="${this._esc(r.hostPhoto)}" alt="" referrerpolicy="no-referrer" class="w-8 h-8 rounded-full object-cover border border-sky-400/50 shrink-0" />`
             : `<div class="w-8 h-8 rounded-full bg-sky-500/20 border border-sky-400/50 flex items-center justify-center text-xs font-bold text-sky-300 shrink-0">🎱</div>`;
@@ -1223,7 +1252,10 @@
               ${avatar}
               <div class="min-w-0">
                 <div class="text-xs font-bold text-white truncate">${name}</div>
-                <div class="text-[10px] font-mono text-sky-300">Mã: ${code}</div>
+                <div class="flex items-center gap-1.5 mt-0.5">
+                  <span class="text-[10px] font-mono text-sky-300">Mã: ${code}</span>
+                  ${modePill}
+                </div>
               </div>
             </div>
             <button type="button" data-join-online="${code}"
@@ -1261,9 +1293,25 @@
       }
     }
 
+    _updateOnlineHostModeBadge(aimAssist) {
+      if (!this.dom.onlineHostModeBadge) return;
+      if (aimAssist) {
+        this.dom.onlineHostModeBadge.className =
+          'inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-400/30 text-[11px] font-bold text-emerald-300';
+        this.dom.onlineHostModeBadge.textContent = '🎯 Có thanh điều hướng hỗ trợ';
+      } else {
+        this.dom.onlineHostModeBadge.className =
+          'inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-400/35 text-[11px] font-bold text-amber-300';
+        this.dom.onlineHostModeBadge.textContent = '🔥 Chế độ Pro (Tắt thanh điều hướng)';
+      }
+    }
+
     _onFbMatchConnected(role, code, meta) {
       this.mode = role; // 'fb_host' | 'fb_client'
       this.fbRoomMeta = meta || this.fb.roomData || null;
+      if (this.fbRoomMeta && typeof this.fbRoomMeta.aimAssist === 'boolean') {
+        this.aimAssist = this.fbRoomMeta.aimAssist;
+      }
       this.scores = { 1: 0, 2: 0 };
       this.fbClientAwaitingSettle = false;
       this.fbLastRecordedGameTs = 0;
@@ -1274,19 +1322,23 @@
       this.dom.netBadge.classList.add('flex');
       this.dom.netBadgeText.textContent = `4G • ${code}`;
 
+      const proSuffix = this.aimAssist ? '' : ' • 🔥 Chế độ Pro (Tắt tia ngắm)!';
       if (role === 'fb_host') {
         this.startNewRack(1);
         this._fbPublishCurrentBoard('playing');
-        this.showBanner('Đã ghép trận Online 3G/4G!', 'Bạn là Chủ phòng (P1) — Phá bi trước!', 'good');
+        this.showBanner('Đã ghép trận Online 3G/4G!', `Bạn là Chủ phòng (P1) — Phá bi trước!${proSuffix}`, 'good');
       } else {
         this.matchStarted = true;
         this._updateHud();
-        this.showBanner('Đã vào phòng Online 3G/4G!', 'Bạn là Người chơi 2 — Đang đồng bộ bàn bi...', 'good');
+        this.showBanner('Đã vào phòng Online 3G/4G!', `Bạn là Người chơi 2 — Đang đồng bộ bàn bi...${proSuffix}`, 'good');
       }
     }
 
     _onFbRoomMeta(meta) {
       this.fbRoomMeta = meta;
+      if (meta && typeof meta.aimAssist === 'boolean') {
+        this.aimAssist = meta.aimAssist;
+      }
       this._updateHud();
     }
 
@@ -1518,6 +1570,12 @@
         </span>`;
       }
       this.dom.ballTray.innerHTML = trayHtml;
+
+      // Show PRO badge in top HUD when aim assist is disabled
+      if (this.dom.proModeBadge) {
+        this.dom.proModeBadge.classList.toggle('hidden', this.aimAssist);
+        this.dom.proModeBadge.classList.toggle('flex', !this.aimAssist);
+      }
 
       // Contextual bottom hint, Power bar & Spin button lock visual
       const controlsDisabled = !canCtrl || moving || this.rules.phase === 'GAME_OVER';

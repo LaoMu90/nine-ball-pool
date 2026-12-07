@@ -269,7 +269,7 @@
       return roomCode;
     }
 
-    async createOnlineRoom(isPublic, initialBoardState) {
+    async createOnlineRoom(isPublic, initialBoardState, aimAssist = true) {
       if (!this.ready || !this.user || !this.db) {
         this._notifyStatus('error', 'Vui lòng đăng nhập Google trước khi tạo phòng Online.');
         return null;
@@ -302,6 +302,7 @@
       const roomDoc = {
         code,
         isPublic: Boolean(isPublic),
+        aimAssist: Boolean(aimAssist),
         status: 'waiting',
         hostUid: this.user.uid,
         hostName: (this.user.displayName || 'Host').slice(0, 80),

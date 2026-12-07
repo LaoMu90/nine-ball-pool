@@ -24,6 +24,7 @@ rules_version = '2';
 // Fields:
 //   - code: string (required, immutable, must equal {roomCode})
 //   - isPublic: bool (required)
+//   - aimAssist: bool (optional, immutable after create)
 //   - status: string (required, enum: 'waiting' | 'playing' | 'finished' | 'closed')
 //   - hostUid: string (required, immutable, 1..128 chars, must equal creator's auth.uid)
 //   - hostName: string (required, immutable after create, 1..80 chars)
@@ -74,11 +75,6 @@ service cloud.firestore {
         request.resource.data.uid == resource.data.uid;
     }
 
-    // Validate required fields exist
-    function hasRequiredFields(fields) {
-      return request.resource.data.keys().hasAll(fields);
-    }
-
     // Validate that the document contains only the allowed fields
     function hasOnlyAllowedFields(fields) {
       return request.resource.data.keys().hasOnly(fields);
@@ -87,11 +83,6 @@ service cloud.firestore {
     // Validate that immutable fields have not changed on update
     function areImmutableFieldsUnchanged(fields) {
       return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
-    }
-
-    // Validate URL format (must start with https:// or http://)
-    function isValidUrl(url) {
-      return url is string && url.matches('^https?://.*');
     }
 
     // Validate profile photo URL (empty string or valid http(s) URL, max 500 chars)
@@ -278,13 +269,14 @@ service cloud.firestore {
     }
 
     // Domain validator for rooms (called on BOTH create and update).
-    // On create (`changed == null`), validates all present payloads.
-    // On update (`changed != null`), always validates all top-level fields and any modified nested payload.
+    // `changed` is `request.resource.data.keys()` on create (validates all present payloads)
+    // or `data.diff(resource.data).affectedKeys()` on update (always validates top-level fields + modified nested payloads).
     function isValidRoom(data, roomCode, changed) {
       return isValidRoomCode(roomCode) &&
         hasOnlyAllowedFields([
           'code',
           'isPublic',
+          'aimAssist',
           'status',
           'hostUid',
           'hostName',
@@ -301,6 +293,7 @@ service cloud.firestore {
         ]) &&
         data.code == roomCode &&
         data.isPublic is bool &&
+        (!('aimAssist' in data) || data.aimAssist is bool) &&
         data.status in ['waiting', 'playing', 'finished', 'closed'] &&
         data.hostUid is string && data.hostUid.size() >= 1 && data.hostUid.size() <= 128 &&
         data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 80 &&
@@ -309,10 +302,10 @@ service cloud.firestore {
         isValidStatusGuestConsistency(data) &&
         isValidTimestamp(data.createdAt) &&
         isValidTimestamp(data.updatedAt) &&
-        (!('aim' in data) || data.aim == null || (changed != null && !changed.hasAny(['aim'])) || isValidAim(data.aim)) &&
-        (!('guestAction' in data) || data.guestAction == null || (changed != null && !changed.hasAny(['guestAction'])) || isValidGuestAction(data.guestAction)) &&
-        (!('activeShot' in data) || data.activeShot == null || (changed != null && !changed.hasAny(['activeShot'])) || isValidActiveShot(data.activeShot)) &&
-        (!('boardState' in data) || data.boardState == null || (changed != null && !changed.hasAny(['boardState'])) || isValidBoardState(data.boardState));
+        (!('aim' in data) || data.aim == null || !changed.hasAny(['aim']) || isValidAim(data.aim)) &&
+        (!('guestAction' in data) || data.guestAction == null || !changed.hasAny(['guestAction']) || isValidGuestAction(data.guestAction)) &&
+        (!('activeShot' in data) || data.activeShot == null || !changed.hasAny(['activeShot']) || isValidActiveShot(data.activeShot)) &&
+        (!('boardState' in data) || data.boardState == null || !changed.hasAny(['boardState']) || isValidBoardState(data.boardState));
     }
 
     // ===============================================================
@@ -363,7 +356,7 @@ service cloud.firestore {
     function isValidRoomUpdate(roomCode) {
       let data = request.resource.data;
       let changed = data.diff(resource.data).affectedKeys();
-      return !changed.hasAny(['code', 'hostUid', 'hostName', 'hostPhoto', 'createdAt']) &&
+      return !changed.hasAny(['code', 'hostUid', 'hostName', 'hostPhoto', 'createdAt', 'aimAssist']) &&
         (
           isGuestJoiningRoom(changed) ||
           isHostUpdatingRoom(changed) ||
@@ -417,7 +410,7 @@ service cloud.firestore {
         (!('aim' in request.resource.data) || request.resource.data.aim == null) &&
         (!('guestAction' in request.resource.data) || request.resource.data.guestAction == null) &&
         (!('activeShot' in request.resource.data) || request.resource.data.activeShot == null) &&
-        isValidRoom(request.resource.data, roomCode, null);
+        isValidRoom(request.resource.data, roomCode, request.resource.data.keys());
 
       // Strictly scoped role-based updates with domain validation on every branch
       allow update: if isAuthenticated() && isValidRoomUpdate(roomCode);
